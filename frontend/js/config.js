@@ -1,5 +1,7 @@
-// Configuración global del frontend FitoScan.
-// Cambia API_BASE_URL cuando el backend FastAPI esté desplegado. Aquí nunca van claves de API.
 const FITOSCAN_CONFIG = {
-  API_BASE_URL: "http://localhost:8000/api",
+  API_BASE_URL: ["localhost", "127.0.0.1", "[::1]"].includes(
+    window.location.hostname
+  )
+    ? "http://localhost:8000/api"
+    : window.location.origin + "/api",
 };
