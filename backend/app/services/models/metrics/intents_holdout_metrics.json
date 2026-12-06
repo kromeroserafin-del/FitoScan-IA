@@ -1,0 +1,205 @@
+{
+  "accuracy": 0.6389,
+  "macro": {
+    "precision": 0.6762,
+    "recall": 0.6583,
+    "f1": 0.6545
+  },
+  "por_clase": {
+    "RIEGO": {
+      "precision": 0.5,
+      "recall": 0.25,
+      "f1": 0.3333,
+      "soporte": 4
+    },
+    "PLAGAS": {
+      "precision": 0.6667,
+      "recall": 0.5,
+      "f1": 0.5714,
+      "soporte": 4
+    },
+    "ENFERMEDADES": {
+      "precision": 0.4286,
+      "recall": 0.75,
+      "f1": 0.5455,
+      "soporte": 4
+    },
+    "FERTILIZACION": {
+      "precision": 1.0,
+      "recall": 0.75,
+      "f1": 0.8571,
+      "soporte": 4
+    },
+    "PODA": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "soporte": 3
+    },
+    "SUELO": {
+      "precision": 0.5,
+      "recall": 0.6667,
+      "f1": 0.5714,
+      "soporte": 3
+    },
+    "TRATAMIENTO": {
+      "precision": 0.6667,
+      "recall": 0.6667,
+      "f1": 0.6667,
+      "soporte": 3
+    },
+    "SEGUIMIENTO": {
+      "precision": 0.25,
+      "recall": 0.25,
+      "f1": 0.25,
+      "soporte": 4
+    },
+    "DIAGNOSTICO": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "soporte": 3
+    },
+    "FUERA_DE_DOMINIO": {
+      "precision": 0.75,
+      "recall": 0.75,
+      "f1": 0.75,
+      "soporte": 4
+    }
+  },
+  "matriz_confusion": [
+    [
+      1,
+      0,
+      1,
+      0,
+      0,
+      1,
+      0,
+      1,
+      0,
+      0
+    ],
+    [
+      0,
+      2,
+      1,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0
+    ],
+    [
+      0,
+      1,
+      3,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      3,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      3,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      1,
+      0,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2,
+      1,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      1
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      3,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      3
+    ]
+  ],
+  "clases": [
+    "RIEGO",
+    "PLAGAS",
+    "ENFERMEDADES",
+    "FERTILIZACION",
+    "PODA",
+    "SUELO",
+    "TRATAMIENTO",
+    "SEGUIMIENTO",
+    "DIAGNOSTICO",
+    "FUERA_DE_DOMINIO"
+  ],
+  "n_muestras": 36
+}

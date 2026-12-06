@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FitoScan — Inteligencia climática</title>
+  <script>window.FITOSCAN_AUTHORIZED = Boolean(localStorage.getItem("fitoscan_token")); if (!window.FITOSCAN_AUTHORIZED) location.replace("index.html");</script>
+  <link rel="stylesheet" href="css/styles.css?v=21" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar__brand"><span class="sidebar__brand-icon">🌿</span><span>FitoScan <small>AI</small></span></div>
+      <nav aria-label="Navegación principal">
+        <a class="nav-link" href="dashboard.html">Panel principal</a>
+        <a class="nav-link" href="diagnostico.html">Diagnóstico inteligente</a>
+        <a class="nav-link" href="chatbot.html">Flora, asistente</a>
+        <a class="nav-link" href="seguimiento.html">Mis cultivos</a>
+        <a class="nav-link" href="clima.html">Clima</a>
+        <a class="nav-link" href="historial.html">Historial</a>
+      </nav>
+      <div class="sidebar__footer"><span class="sidebar__status-dot"></span>Plataforma agrícola activa</div>
+    </aside>
+    <main class="main-content">
+      <div class="topbar">
+        <div class="flex items-center gap-12"><button class="menu-toggle" id="menu-toggle">☰</button><h1>Inteligencia climática</h1></div>
+        <div class="topbar__user"><span>👤 <strong id="current-user-name">Usuario</strong></span><button class="btn btn-secondary" id="logout-btn">Salir</button></div>
+      </div>
+
+      <section class="dashboard-module weather-selection">
+        <h2>Ubicación del pronóstico</h2>
+        <p class="text-muted">Busca una localidad, elige un punto en el mapa o ingresa sus coordenadas.</p>
+        <form id="location-search" class="weather-search">
+          <label for="location-query">Localidad o código postal</label>
+          <div class="page-actions">
+            <input id="location-query" class="form-control" type="search" minlength="2" maxlength="120" required placeholder="Ej. Cusco, Perú" />
+            <button class="btn btn-secondary" type="submit">Buscar localidad</button>
+          </div>
+          <ul id="location-results" class="location-results"></ul>
+        </form>
+        <div id="location-picker">
+          <div data-map class="weather-map" aria-label="Mapa de ubicación"></div>
+          <p data-map-status role="status" class="text-muted"></p>
+        </div>
+        <form id="clima-form" class="weather-coordinates">
+          <label>Latitud<input class="form-control" id="lat" name="lat" type="number" min="-90" max="90" step="any" required placeholder="Ej: -12.0464" /></label>
+          <label>Longitud<input class="form-control" id="lon" name="lon" type="number" min="-180" max="180" step="any" required placeholder="Ej: -77.0428" /></label>
+          <label>Cultivo (opcional)<input class="form-control" id="cultivo" name="cultivo" type="text" list="cultivos-clima" maxlength="120" placeholder="Ej. Pimiento" /></label>
+          <datalist id="cultivos-clima"><option value="Pimiento"></option><option value="Tomate"></option></datalist>
+          <div class="page-actions weather-actions">
+            <button class="btn btn-secondary" type="button" id="btn-ubicacion">Usar mi ubicación</button>
+            <button class="btn btn-secondary" type="button" id="btn-actualizar-ubicacion">Actualizar ubicación</button>
+            <button class="btn btn-primary" id="clima-consultar" type="submit">Consultar clima</button>
+          </div>
+        </form>
+        <p id="clima-estado" role="status" class="text-muted" style="margin-top:12px"></p>
+      </section>
+
+      <div id="clima-resultado" style="margin-top:16px"></div>
+    </main>
+  </div>
+
+  <script src="js/config.js?v=12"></script>
+  <script src="js/api.js?v=21"></script>
+  <script src="js/auth.js?v=13"></script>
+  <script src="js/nav.js?v=13"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous" defer></script>
+  <script src="js/mapa-ubicacion.js?v=2" defer></script>
+  <script src="js/clima.js?v=21"></script>
+</body>
+</html>

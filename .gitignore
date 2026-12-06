@@ -1,0 +1,49 @@
+﻿backend/.env
+backend/.venv/
+backend/__pycache__/
+backend/app/**/__pycache__/
+*.pyc
+backend/app/services/models/*.h5
+backend/*.db
+backend/dataset/images/
+backend/app/services/models/versions/
+
+.unet-tools/
+backend/.venv-unet/
+backend/dataset/unet-sources/
+backend/dataset/segmentation-field-pdd/
+backend/runs/
+backend/dataset/segmentation-field-balanced/
+
+# Seguridad y credenciales
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Entornos virtuales
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+
+# Respaldos y archivos temporales
+respaldo-fitoscan-*/
+*.bak*
+*.log
+*.zip
+
+# Bases de datos privadas
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Datos y entrenamiento
+backend/dataset/
+backend/runs/
+

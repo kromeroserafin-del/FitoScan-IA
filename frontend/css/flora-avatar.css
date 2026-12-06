@@ -1,0 +1,213 @@
+.flora-avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  isolation: isolate;
+  color: #355c56;
+  background: linear-gradient(150deg, rgba(247, 255, 253, 0.96), rgba(217, 244, 237, 0.96));
+}
+
+.flora-avatar--chat {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.flora-avatar--dashboard {
+  width: 116px;
+  height: 136px;
+  flex: 0 0 116px;
+  border: 1px solid rgba(169, 238, 224, 0.55);
+  border-radius: 14px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
+}
+
+.flora-avatar__image {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+  transform-origin: 50% 12%;
+  will-change: transform;
+}
+
+.flora-avatar__face {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 12%;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.flora-avatar__image[hidden],
+.flora-avatar__status[hidden] { display: none; }
+
+.flora-avatar__webgl {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.flora-avatar[data-avatar-mode="3d"] .flora-avatar__image,
+.flora-avatar[data-avatar-mode="3d"] .flora-avatar__face {
+  visibility: hidden;
+}
+
+.flora-avatar__status {
+  position: absolute;
+  z-index: 3;
+  right: 6px;
+  bottom: 6px;
+  left: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: #355c56;
+  background: rgba(247, 255, 253, 0.94);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.flora-avatar::after {
+  position: absolute;
+  z-index: 2;
+  inset: 5px;
+  border: 1px solid rgba(67, 196, 177, 0.3);
+  border-radius: inherit;
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+}
+
+.flora-avatar[data-state="idle"]::after {
+  opacity: 0.45;
+  animation: flora-avatar-idle-glow 4.8s ease-in-out infinite;
+}
+.flora-avatar[data-state="idle"] .flora-avatar__image,
+.flora-avatar[data-state="idle"] .flora-avatar__face {
+  animation: flora-avatar-idle-float 5.2s ease-in-out infinite;
+}
+.flora-avatar[data-state="attention"]::after,
+.flora-avatar[data-state="listening"]::after {
+  border-color: rgba(46, 151, 129, 0.72);
+  animation: flora-avatar-attention 1.4s ease-in-out infinite;
+}
+.flora-avatar[data-state="listening"] .flora-avatar__image,
+.flora-avatar[data-state="listening"] .flora-avatar__face {
+  animation: flora-avatar-listening 2.8s ease-in-out infinite;
+}
+.flora-avatar[data-state="thinking"]::after {
+  border-color: rgba(67, 196, 177, 0.64);
+  animation: flora-avatar-thinking 1.9s ease-in-out infinite;
+}
+.flora-avatar[data-state="thinking"] .flora-avatar__image,
+.flora-avatar[data-state="thinking"] .flora-avatar__face {
+  animation: flora-avatar-thinking-float 2.6s ease-in-out infinite;
+}
+.flora-avatar[data-state="speaking"]::after {
+  border-color: rgba(67, 196, 177, 0.82);
+  animation: flora-avatar-talking 0.9s ease-in-out infinite;
+}
+.flora-avatar[data-state="success"]::after {
+  border-color: rgba(59, 184, 116, 0.86);
+  opacity: 0.9;
+  animation: flora-avatar-success 1.1s ease-out 1;
+}
+.flora-avatar[data-state="error"]::after {
+  border-color: rgba(212, 154, 74, 0.82);
+  opacity: 0.85;
+  animation: flora-avatar-error 0.55s ease-in-out 2;
+}
+.flora-avatar[data-state="paused"]::after {
+  border-color: rgba(128, 151, 145, 0.5);
+  opacity: 0.65;
+}
+.flora-avatar.is-greeting::after {
+  border-color: rgba(104, 220, 179, 0.94);
+  animation: flora-avatar-greeting 1.4s ease-out 1;
+}
+
+@keyframes flora-avatar-idle-float {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-1.5px) scale(1.002); }
+}
+
+@keyframes flora-avatar-listening {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  50% { transform: translateY(-1px) rotate(0.12deg); }
+}
+
+@keyframes flora-avatar-thinking-float {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  50% { transform: translateY(-1.25px) rotate(-0.1deg); }
+}
+
+@keyframes flora-avatar-idle-glow {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 0.55; }
+}
+
+@keyframes flora-avatar-attention {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.9; }
+}
+
+@keyframes flora-avatar-thinking {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.8; }
+}
+
+@keyframes flora-avatar-talking {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.95; }
+}
+
+.flora-avatar.is-speaking { box-shadow: 0 0 0 3px rgba(67, 196, 177, 0.48), var(--shadow-md); }
+.flora-avatar[data-state="thinking"] { box-shadow: 0 0 0 3px rgba(67, 196, 177, 0.34), var(--shadow-sm); }
+.flora-avatar[data-state="attention"],
+.flora-avatar[data-state="listening"] { box-shadow: 0 0 0 3px rgba(67, 196, 177, 0.28), var(--shadow-sm); }
+.flora-avatar[data-state="paused"] { box-shadow: 0 0 0 3px rgba(128, 151, 145, 0.24), var(--shadow-sm); }
+
+@keyframes flora-avatar-success {
+  0% { opacity: 0.2; }
+  45% { opacity: 1; }
+  100% { opacity: 0.65; }
+}
+
+@keyframes flora-avatar-error {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.95; }
+}
+
+@keyframes flora-avatar-greeting {
+  0% { opacity: 0.15; }
+  50% { opacity: 0.95; }
+  100% { opacity: 0.4; }
+}
+
+@media (max-width: 900px) {
+  .flora-avatar--dashboard { width: 96px; height: 116px; flex-basis: 96px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flora-avatar::after,
+  .flora-avatar__image,
+  .flora-avatar__face {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}

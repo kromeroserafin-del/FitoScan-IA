@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FitoScan — Historial de actividad</title>
+  <script>window.FITOSCAN_AUTHORIZED = Boolean(localStorage.getItem("fitoscan_token")); if (!window.FITOSCAN_AUTHORIZED) location.replace("index.html");</script>
+  <link rel="stylesheet" href="css/styles.css?v=21" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar__brand"><span class="sidebar__brand-icon">🌿</span> FitoScan</div>
+      <nav>
+        <a class="nav-link" href="dashboard.html">Panel principal</a>
+        <a class="nav-link" href="diagnostico.html">Diagnóstico inteligente</a>
+        <a class="nav-link" href="chatbot.html">Flora, asistente</a>
+        <a class="nav-link" href="seguimiento.html">Mis cultivos</a>
+        <a class="nav-link" href="clima.html">Clima</a>
+        <a class="nav-link" href="historial.html">Historial</a>
+      </nav>
+      <div class="sidebar__footer">FitoScan v2.0 · IA + Deep Learning</div>
+    </aside>
+
+    <main class="main-content">
+      <div class="topbar">
+        <div class="flex items-center gap-12">
+          <button class="menu-toggle" id="menu-toggle">☰</button>
+          <h1>Historial de actividad</h1>
+        </div>
+        <div class="topbar__user">
+          <span>👤 <strong id="current-user-name">Usuario</strong></span>
+          <button class="btn btn-secondary" id="logout-btn">Salir</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="filter-tabs" id="filter-tabs">
+          <button class="btn btn-primary" data-tipo="todo">Todos</button>
+          <button class="btn btn-secondary" data-tipo="diagnosticos">Diagnósticos</button>
+          <button class="btn btn-secondary" data-tipo="flora">Flora</button>
+          <button class="btn btn-secondary" data-tipo="clima">Clima</button>
+        </div>
+        <label for="actividad-busqueda">Buscar actividades</label>
+        <input class="form-control activity-search" id="actividad-busqueda" type="search" placeholder="Planta, conversación o ubicación" />
+        <p class="auth-error" id="historial-error"></p>
+        <div id="actividad-lista"></div>
+        <p class="text-muted mt-16" id="historial-empty" style="display:none">Aún no tienes actividad en esta categoría.</p>
+      </div>
+    </main>
+  </div>
+
+  <script src="js/config.js?v=12"></script>
+  <script src="js/api.js?v=21"></script>
+  <script src="js/auth.js?v=13"></script>
+  <script src="js/nav.js?v=13"></script>
+  <script src="js/historial.js?v=21"></script>
+</body>
+</html>

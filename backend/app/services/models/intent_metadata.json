@@ -1,0 +1,41 @@
+{
+  "version": "intents-20261101",
+  "algoritmo": "TF-IDF + LogisticRegression",
+  "aprendizaje": "supervisado",
+  "intenciones": [
+    "RIEGO",
+    "PLAGAS",
+    "ENFERMEDADES",
+    "FERTILIZACION",
+    "PODA",
+    "SUELO",
+    "TRATAMIENTO",
+    "SEGUIMIENTO",
+    "DIAGNOSTICO",
+    "FUERA_DE_DOMINIO"
+  ],
+  "entrenado_en": "2026-11-01T01:02:30+00:00",
+  "muestras": {
+    "total": 144,
+    "train_holdout": 108,
+    "test_holdout": 36
+  },
+  "metricas_holdout": {
+    "accuracy": 0.6389,
+    "macro": {
+      "precision": 0.6762,
+      "recall": 0.6583,
+      "f1": 0.6545
+    }
+  },
+  "metricas_validacion_cruzada": {
+    "folds": 5,
+    "accuracy": 0.5903,
+    "macro": {
+      "precision": 0.6093,
+      "recall": 0.5891,
+      "f1": 0.5932
+    }
+  },
+  "advertencia": "Corpus pequeño escrito a mano: ampliar con consultas reales antes de confiar en producción."
+}

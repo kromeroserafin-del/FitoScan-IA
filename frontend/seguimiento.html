@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FitoScan — Seguimiento de cultivo</title>
+  <script>window.FITOSCAN_AUTHORIZED = Boolean(localStorage.getItem("fitoscan_token")); if (!window.FITOSCAN_AUTHORIZED) location.replace("index.html");</script>
+  <link rel="stylesheet" href="css/styles.css?v=23" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar__brand"><span class="sidebar__brand-icon">🌿</span> FitoScan</div>
+      <nav>
+        <a class="nav-link" href="dashboard.html">Panel principal</a>
+        <a class="nav-link" href="diagnostico.html">Diagnóstico inteligente</a>
+        <a class="nav-link" href="chatbot.html">Flora, asistente</a>
+        <a class="nav-link" href="seguimiento.html">Mis cultivos</a>
+        <a class="nav-link" href="clima.html">Clima</a>
+        <a class="nav-link" href="historial.html">Historial</a>
+      </nav>
+      <div class="sidebar__footer">FitoScan v2.0 · IA + Deep Learning</div>
+    </aside>
+
+    <main class="main-content">
+      <div class="topbar">
+        <div class="flex items-center gap-12">
+          <button class="menu-toggle" id="menu-toggle" aria-label="Abrir menú">☰</button>
+          <h1>Seguimiento de cultivo</h1>
+        </div>
+        <div class="topbar__user">
+          <span>👤 <strong id="current-user-name">Usuario</strong></span>
+          <button class="btn btn-secondary" id="logout-btn">Salir</button>
+        </div>
+      </div>
+
+      <p class="text-muted">Inicia aquí un seguimiento nuevo e independiente. Analiza una imagen inicial y agrega observaciones sucesivas.</p>
+      <p class="auth-error" id="followup-error"></p>
+
+      <section class="card" id="existing-section">
+        <h2>Continuar un seguimiento</h2>
+        <div class="existing-followup-controls">
+          <label for="crop-search">Buscar cultivos
+            <input id="crop-search" class="form-control" type="search" placeholder="Planta, variedad o ubicación" />
+          </label>
+          <label for="existing-followups">Cultivos registrados
+            <select id="existing-followups" class="form-control">
+              <option value="">Selecciona un cultivo</option>
+            </select>
+          </label>
+          <div class="crop-list-actions">
+            <button class="btn btn-secondary" id="load-followup" type="button" disabled>Abrir</button>
+            <button class="btn btn-primary" id="new-followup" type="button">＋ Nuevo seguimiento</button>
+          </div>
+        </div>
+        <p class="text-muted crop-list-status" id="crop-list-status" role="status"></p>
+      </section>
+
+      <section class="card" id="initial-section">
+        <h2>1. Imagen inicial de la planta</h2>
+        <div class="upload-zone" id="initial-upload-zone">
+          <div class="upload-zone__icon">📷</div>
+          <button class="btn btn-secondary" type="button">Subir imagen</button>
+          <p class="text-muted">Formatos JPG y PNG. El seguimiento comienza con un diagnóstico nuevo.</p>
+          <input type="file" id="initial-file" accept="image/jpeg,image/png" class="hidden" />
+        </div>
+        <input type="file" id="initial-camera" accept="image/jpeg,image/png" capture="environment" class="hidden" />
+        <button class="btn btn-secondary mt-8" id="open-initial-camera" type="button">Tomar fotografía</button>
+        <img id="initial-preview" class="preview-image hidden" alt="Vista previa de la imagen inicial" />
+        <button class="btn btn-secondary mt-8 hidden" id="change-initial-image" type="button">Cambiar imagen</button>
+        <div class="form-group mt-16">
+          <label for="initial-observations">Observaciones iniciales (opcional)</label>
+          <textarea id="initial-observations" rows="2" maxlength="4000"></textarea>
+        </div>
+        <button class="btn btn-primary btn-block" id="analyze-initial" type="button" disabled>🔍 Analizar imagen inicial</button>
+      </section>
+
+      <section class="card hidden" id="initial-result">
+        <h2>2. Diagnóstico inicial</h2>
+        <p><strong>Planta detectada:</strong> <span id="initial-plant">—</span></p>
+        <p><strong>Estado inicial:</strong> <span id="initial-state">—</span></p>
+        <p><strong>Posible enfermedad o condición:</strong> <span id="initial-disease">—</span></p>
+        <p><strong>Gravedad inicial:</strong> <span id="initial-severity">—</span></p>
+        <p><strong>Confianza:</strong> <span id="initial-confidence">—</span></p>
+        <h3>Explicación</h3>
+        <p class="text-muted" id="initial-explanation">—</p>
+        <h3>Recomendaciones</h3>
+        <ul id="initial-recommendations"></ul>
+      </section>
+
+      <section class="card hidden" id="crop-profile">
+        <div class="crop-profile-heading">
+          <h2>Ficha del cultivo</h2>
+          <p>Estado fitosanitario <span class="badge" id="crop-health"></span></p>
+        </div>
+        <form id="crop-profile-form" class="form-grid">
+          <label>Nombre <input id="crop-name" class="form-control" maxlength="150" /></label>
+          <label>Variedad <input id="crop-variety" class="form-control" maxlength="120" /></label>
+          <label>Fecha de siembra <input id="crop-sown" class="form-control" type="date" /></label>
+          <label>Ubicación <input id="crop-location" class="form-control" maxlength="255" /></label>
+          <label>Latitud <input id="crop-lat" class="form-control" type="number" min="-90" max="90" step="any" /></label>
+          <label>Longitud <input id="crop-lon" class="form-control" type="number" min="-180" max="180" step="any" /></label>
+          <label>Próxima revisión <input id="crop-review" class="form-control" type="date" /></label>
+          <label>Observaciones <textarea id="crop-notes" class="form-control" rows="3" maxlength="4000"></textarea></label>
+          <button class="btn btn-secondary" id="crop-gps" type="button">Usar mi ubicación</button>
+          <a class="btn btn-secondary hidden" id="crop-weather" href="clima.html">Consultar clima del cultivo</a>
+        </form>
+        <details class="mt-16" id="location-picker">
+          <summary>Seleccionar punto en el mapa</summary>
+          <div data-map style="height: min(45vh, 340px)" aria-label="Mapa de ubicación"></div>
+          <p data-map-status role="status"></p>
+        </details>
+        <p class="text-muted" id="crop-species"></p>
+        <p class="text-muted" id="crop-weather-summary"></p>
+        <a class="btn btn-secondary hidden" id="crop-weather-saved" href="clima.html">Abrir última consulta climática</a>
+        <a class="btn btn-secondary" id="crop-flora" href="chatbot.html">Consultar a Flora</a>
+        <a class="btn btn-secondary hidden" id="crop-diagnosis-link" href="diagnostico.html">Abrir diagnóstico inicial</a>
+      </section>
+
+      <section class="card hidden" id="treatment-section">
+        <h2>3. Tratamiento o acción aplicada</h2>
+        <form id="treatment-form">
+          <div class="form-grid">
+            <div class="form-group form-grid__wide">
+              <label for="treatment-description">Tratamiento aplicado</label>
+              <textarea id="treatment-description" rows="2" required maxlength="2000"></textarea>
+            </div>
+            <div class="form-group">
+              <label for="product">Producto utilizado</label>
+              <input id="product" required maxlength="150" />
+            </div>
+            <div class="form-group">
+              <label for="dose">Dosis</label>
+              <input id="dose" required maxlength="100" />
+            </div>
+            <div class="form-group">
+              <label for="application-date">Fecha</label>
+              <input id="application-date" type="date" required />
+            </div>
+            <div class="form-group">
+              <label for="treatment-cost">Costo</label>
+              <input id="treatment-cost" type="number" min="0" step="0.01" value="0" required />
+            </div>
+            <div class="form-group form-grid__wide">
+              <label for="treatment-observations">Observaciones</label>
+              <textarea id="treatment-observations" rows="2" maxlength="4000"></textarea>
+            </div>
+          </div>
+          <button class="btn btn-secondary" id="save-treatment" type="submit">💾 Registrar tratamiento</button>
+          <p class="text-muted hidden" id="treatment-saved"></p>
+        </form>
+      </section>
+
+      <section class="card hidden" id="new-image-section">
+        <h2>4. Nueva imagen de seguimiento</h2>
+        <div class="upload-zone" id="followup-upload-zone">
+          <div class="upload-zone__icon">📷</div>
+          <button class="btn btn-secondary" type="button">Subir imagen</button>
+          <p class="text-muted">Procura fotografiar la misma planta con luz y encuadre similares.</p>
+          <input type="file" id="followup-file" accept="image/jpeg,image/png" class="hidden" />
+        </div>
+        <input type="file" id="followup-camera" accept="image/jpeg,image/png" capture="environment" class="hidden" />
+        <button class="btn btn-secondary mt-8" id="open-followup-camera" type="button">Tomar fotografía</button>
+        <img id="followup-preview" class="preview-image hidden" alt="Vista previa de la imagen de seguimiento" />
+        <button class="btn btn-secondary mt-8 hidden" id="change-followup-image" type="button">Cambiar imagen</button>
+        <div class="form-group mt-16">
+          <label for="followup-observations">Observaciones de esta imagen (opcional)</label>
+          <textarea id="followup-observations" rows="2" maxlength="4000"></textarea>
+          <label class="chat-voice-toggle"><input type="checkbox" id="followup-equivalent" />
+            Es la misma hoja, con encuadre e iluminación similares a la fotografía anterior.
+          </label>
+        </div>
+        <button class="btn btn-primary btn-block" id="analyze-followup" type="button" disabled>🔍 Analizar seguimiento</button>
+      </section>
+
+      <section class="card hidden" id="comparison-section">
+        <h2>5. Comparación y evolución</h2>
+        <h3>Imagen inicial vs Imagen actual</h3>
+        <label for="comparison-reveal">Comparar fotografías superpuestas</label>
+        <input id="comparison-reveal" type="range" min="0" max="100" value="50" />
+        <div class="crop-photo-overlay" id="comparison-overlay">
+          <img id="comparison-overlay-initial" alt="Fotografía inicial" />
+          <img id="comparison-overlay-current" alt="Fotografía actual" />
+        </div>
+        <p class="text-muted hidden" id="comparison-image-status" role="status"></p>
+        <div class="comparison-images">
+          <figure>
+            <figcaption><strong>Imagen inicial</strong></figcaption>
+            <img id="comparison-initial-image" class="comparison-image" alt="Imagen inicial del cultivo" />
+          </figure>
+          <figure>
+            <figcaption><strong>Imagen actual</strong></figcaption>
+            <img id="comparison-current-image" class="comparison-image" alt="Imagen actual del cultivo" />
+          </figure>
+        </div>
+        <div class="grid grid-cols-2 mt-16">
+          <div class="followup-summary">
+            <h3>Estado y gravedad iniciales</h3>
+            <p><strong>Estado:</strong> <span id="comparison-initial-state">—</span></p>
+            <p><strong>Diagnóstico:</strong> <span id="comparison-initial-diagnosis">—</span></p>
+            <p><strong>Gravedad:</strong> <span id="comparison-initial-severity">—</span></p>
+          </div>
+          <div class="followup-summary">
+            <h3>Estado y gravedad actuales</h3>
+            <p><strong>Estado:</strong> <span id="comparison-current-state">—</span></p>
+            <p><strong>Diagnóstico:</strong> <span id="comparison-current-diagnosis">—</span></p>
+            <p><strong>Gravedad:</strong> <span id="comparison-current-severity">—</span></p>
+            <p><strong>Confianza:</strong> <span id="comparison-current-confidence">—</span></p>
+          </div>
+        </div>
+        <div class="comparison-images" id="comparison-segmented"></div>
+        <p class="followup-evolution"><strong>Evolución:</strong> <span class="badge" id="evolution-badge">—</span></p>
+        <h3>Recomendación actual</h3>
+        <p class="text-muted" id="current-explanation"></p>
+        <ul id="current-recommendations"></ul>
+        <h3>Qué hacer después</h3>
+        <p class="text-muted" id="next-action"></p>
+      </section>
+
+      <section class="card hidden" id="timeline-section">
+        <h2>6. Historial del seguimiento</h2>
+        <div class="followup-timeline" id="followup-timeline"></div>
+      </section>
+      <section class="card hidden" id="crop-record-actions">
+        <div class="page-actions">
+          <button class="btn btn-primary" id="crop-save" type="submit" form="crop-profile-form">Guardar cambios</button>
+          <button class="btn btn-danger" id="crop-delete" type="button">🗑 Eliminar cultivo</button>
+        </div>
+        <p id="crop-status" role="status"></p>
+      </section>
+      <details class="card" id="crop-archive">
+        <summary>Cultivos archivados</summary>
+        <div id="crop-archive-list"></div>
+      </details>
+      <dialog class="card crop-delete-dialog" id="crop-delete-dialog" aria-labelledby="crop-delete-title">
+        <h2 id="crop-delete-title">Eliminar cultivo</h2>
+        <p id="crop-delete-description"></p>
+        <p>El cultivo desaparecerá de la lista activa. Sus fotografías, tratamientos y seguimientos quedarán en el archivo. Sus diagnósticos y conversaciones seguirán disponibles.</p>
+        <form method="dialog" class="page-actions">
+          <button class="btn btn-secondary" value="cancel" autofocus>Cancelar</button>
+          <button class="btn btn-danger" value="confirm">Archivar cultivo</button>
+        </form>
+      </dialog>
+    </main>
+  </div>
+
+  <script src="js/config.js?v=11"></script>
+  <script src="js/api.js?v=21"></script>
+  <script src="js/auth.js?v=13"></script>
+  <script src="js/nav.js?v=13"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous" defer></script>
+  <script src="js/mapa-ubicacion.js" defer></script>
+  <template id="crop-camera-template">
+    <section class="hidden mt-16" aria-label="Cámara del cultivo">
+      <div class="diagnosis-camera-frame"><video autoplay muted playsinline></video></div>
+      <p class="text-muted">Centra en el marco la parte de la planta que quieres registrar.</p>
+      <div class="page-actions">
+        <button class="btn btn-primary" type="button" data-crop-capture disabled>Capturar fotografía</button>
+        <button class="btn btn-secondary" type="button" data-crop-close>Cerrar cámara</button>
+      </div>
+    </section>
+  </template>
+  <script src="js/seguimiento.js?v=23"></script>
+</body>
+</html>

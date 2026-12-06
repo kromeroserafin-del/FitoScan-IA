@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FitoScan — Recuperar contraseña</title>
+  <link rel="stylesheet" href="css/styles.css?v=9" />
+</head>
+<body data-public>
+  <div class="auth-page">
+    <div class="auth-card">
+      <div class="auth-card__logo">🔑</div>
+      <h1>Recuperar contraseña</h1>
+      <p class="subtitle">Te enviaremos un código a tu correo para crear una contraseña nueva</p>
+
+      <div class="auth-error" id="recuperar-error"></div>
+      <div class="auth-success" id="recuperar-ok"></div>
+      <div class="dev-code" id="dev-code"></div>
+
+      <form id="recuperar-form">
+        <div class="form-group">
+          <label for="correo">Correo electrónico</label>
+          <input type="email" id="correo" autocomplete="email" placeholder="correo@ejemplo.com" required />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Enviar código</button>
+      </form>
+
+      <form id="restablecer-form" class="hidden">
+        <div class="form-group">
+          <label for="codigo">Código de 6 dígitos</label>
+          <input type="text" id="codigo" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required />
+        </div>
+        <div class="form-group">
+          <label for="nueva-password">Nueva contraseña</label>
+          <input type="password" id="nueva-password" minlength="8" autocomplete="new-password" placeholder="Mínimo 8 caracteres" required />
+        </div>
+        <div class="form-group">
+          <label for="confirmar-password">Confirmar nueva contraseña</label>
+          <input type="password" id="confirmar-password" minlength="8" autocomplete="new-password" required />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Cambiar contraseña</button>
+      </form>
+
+      <a id="volver-login" class="btn btn-primary btn-block hidden" href="index.html" style="color:#fff;text-align:center;text-decoration:none">Ir a iniciar sesión</a>
+
+      <p class="auth-footer"><a href="index.html">← Volver a iniciar sesión</a></p>
+    </div>
+  </div>
+
+  <script src="js/config.js?v=9"></script>
+  <script src="js/api.js?v=13"></script>
+  <script src="js/auth.js?v=13"></script>
+</body>
+</html>

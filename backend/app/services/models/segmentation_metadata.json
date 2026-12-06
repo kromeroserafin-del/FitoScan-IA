@@ -1,0 +1,358 @@
+{
+  "version": "unet-20261206T181406Z",
+  "arquitectura": "U-Net",
+  "aprendizaje": "supervisado",
+  "image_size": 128,
+  "semilla": 42,
+  "clases": [
+    "fondo",
+    "tejido_sin_lesion",
+    "lesion"
+  ],
+  "plantas_validadas": [
+    "Manzano",
+    "Manzana",
+    "Malus domestica",
+    "Apple"
+  ],
+  "entrenado_en": "2026-12-06T18:14:06+00:00",
+  "muestras": {
+    "train": 198,
+    "validation": 45,
+    "test": 48
+  },
+  "metricas_test": {
+    "umbral_lesion": 0.55,
+    "lesion": {
+      "global": {
+        "iou": 0.4956,
+        "dice": 0.6628,
+        "precision": 0.61,
+        "recall": 0.7255
+      },
+      "media_por_imagen": {
+        "iou": 0.5325,
+        "dice": 0.6808,
+        "precision": 0.681,
+        "recall": 0.7152
+      },
+      "imagenes": 48
+    },
+    "tejido": {
+      "global": {
+        "iou": 0.8339,
+        "dice": 0.9094,
+        "precision": 0.8885,
+        "recall": 0.9313
+      },
+      "media_por_imagen": {
+        "iou": 0.8086,
+        "dice": 0.888,
+        "precision": 0.8696,
+        "recall": 0.9162
+      },
+      "imagenes": 48
+    },
+    "por_planta": {
+      "Manzana": {
+        "lesion": {
+          "global": {
+            "iou": 0.6332,
+            "dice": 0.7754,
+            "precision": 0.7701,
+            "recall": 0.7807
+          },
+          "media_por_imagen": {
+            "iou": 0.629,
+            "dice": 0.764,
+            "precision": 0.7958,
+            "recall": 0.7644
+          },
+          "imagenes": 16
+        },
+        "tejido": {
+          "global": {
+            "iou": 0.8151,
+            "dice": 0.8981,
+            "precision": 0.8705,
+            "recall": 0.9275
+          },
+          "media_por_imagen": {
+            "iou": 0.7986,
+            "dice": 0.8846,
+            "precision": 0.8507,
+            "recall": 0.9331
+          },
+          "imagenes": 16
+        },
+        "lesion_en_fondo_pct": 0.02,
+        "imagenes_sin_tejido_predicho": 0,
+        "error_medio_area_pp": 0.5
+      },
+      "Soja": {
+        "lesion": {
+          "global": {
+            "iou": 0.477,
+            "dice": 0.6459,
+            "precision": 0.5992,
+            "recall": 0.7004
+          },
+          "media_por_imagen": {
+            "iou": 0.4661,
+            "dice": 0.6316,
+            "precision": 0.6288,
+            "recall": 0.6779
+          },
+          "imagenes": 16
+        },
+        "tejido": {
+          "global": {
+            "iou": 0.8746,
+            "dice": 0.9331,
+            "precision": 0.9162,
+            "recall": 0.9507
+          },
+          "media_por_imagen": {
+            "iou": 0.8728,
+            "dice": 0.931,
+            "precision": 0.9169,
+            "recall": 0.9476
+          },
+          "imagenes": 16
+        },
+        "lesion_en_fondo_pct": 0.79,
+        "imagenes_sin_tejido_predicho": 0,
+        "error_medio_area_pp": 9.32
+      },
+      "Trigo": {
+        "lesion": {
+          "global": {
+            "iou": 0.5433,
+            "dice": 0.7041,
+            "precision": 0.6226,
+            "recall": 0.8101
+          },
+          "media_por_imagen": {
+            "iou": 0.5023,
+            "dice": 0.6468,
+            "precision": 0.6183,
+            "recall": 0.7034
+          },
+          "imagenes": 16
+        },
+        "tejido": {
+          "global": {
+            "iou": 0.7448,
+            "dice": 0.8537,
+            "precision": 0.8364,
+            "recall": 0.8717
+          },
+          "media_por_imagen": {
+            "iou": 0.7543,
+            "dice": 0.8484,
+            "precision": 0.8413,
+            "recall": 0.868
+          },
+          "imagenes": 16
+        },
+        "lesion_en_fondo_pct": 0.66,
+        "imagenes_sin_tejido_predicho": 0,
+        "error_medio_area_pp": 5.35
+      }
+    },
+    "fotos_sanas": {
+      "Manzana": {
+        "muestras": 16,
+        "sin_tejido": 0,
+        "mediana_pct": 0.0,
+        "p95_pct": 1.59
+      },
+      "Soja": {
+        "muestras": 16,
+        "sin_tejido": 0,
+        "mediana_pct": 0.05,
+        "p95_pct": 0.91
+      }
+    }
+  },
+  "configuracion": {
+    "size": 128,
+    "epochs": 22,
+    "batch": 8,
+    "lr": 0.0003,
+    "semilla": 42,
+    "datos": "dataset\\segmentation-field-balanced",
+    "manifiesto": null,
+    "pesos_iniciales": "runs\\unet-plantseg-field-dice\\disease_segmentation.keras",
+    "salida": "runs\\unet-plantseg-field-sanas",
+    "filtros_base": 8,
+    "dice": true,
+    "forzar": false
+  },
+  "historial": {
+    "iou": [
+      0.4327741861343384,
+      0.466797411441803,
+      0.4494577944278717,
+      0.47760164737701416,
+      0.4724173843860626,
+      0.4510205090045929,
+      0.47513601183891296,
+      0.4950622618198395,
+      0.487407386302948,
+      0.4992802143096924,
+      0.49130675196647644,
+      0.49662742018699646,
+      0.4894930422306061,
+      0.4846772253513336,
+      0.5066534280776978,
+      0.5036309361457825,
+      0.516065239906311,
+      0.5012180805206299,
+      0.5138710141181946,
+      0.5242640376091003,
+      0.4999431073665619,
+      0.5025690793991089
+    ],
+    "loss": [
+      0.6022773385047913,
+      0.5662327408790588,
+      0.5539990663528442,
+      0.551430881023407,
+      0.5365628004074097,
+      0.5461823344230652,
+      0.528209388256073,
+      0.5014630556106567,
+      0.5118923783302307,
+      0.49860134720802307,
+      0.5010755658149719,
+      0.49752384424209595,
+      0.48937806487083435,
+      0.4866528809070587,
+      0.46256279945373535,
+      0.4720439314842224,
+      0.46321675181388855,
+      0.4621112644672394,
+      0.46032586693763733,
+      0.44396960735321045,
+      0.4591516852378845,
+      0.4633181393146515
+    ],
+    "val_iou": [
+      0.383734792470932,
+      0.40786013007164,
+      0.3803485929965973,
+      0.42427629232406616,
+      0.41135403513908386,
+      0.4044136703014374,
+      0.4166967570781708,
+      0.45237064361572266,
+      0.4440452456474304,
+      0.4557468891143799,
+      0.4461037814617157,
+      0.45161548256874084,
+      0.4670773148536682,
+      0.4624064564704895,
+      0.4651905298233032,
+      0.4548770487308502,
+      0.4576014578342438,
+      0.45810073614120483,
+      0.46015429496765137,
+      0.4743441939353943,
+      0.46889743208885193,
+      0.4661555886268616
+    ],
+    "val_loss": [
+      0.5502879619598389,
+      0.5344895124435425,
+      0.5419195890426636,
+      0.5061981081962585,
+      0.5243971943855286,
+      0.5140566229820251,
+      0.5105594992637634,
+      0.4827389121055603,
+      0.49351614713668823,
+      0.4903427064418793,
+      0.48834800720214844,
+      0.4871058166027069,
+      0.4595746695995331,
+      0.45851555466651917,
+      0.45782554149627686,
+      0.4538815915584564,
+      0.45749735832214355,
+      0.45529496669769287,
+      0.4460987448692322,
+      0.44701194763183594,
+      0.444677472114563,
+      0.44661450386047363
+    ],
+    "learning_rate": [
+      0.0003000000142492354,
+      0.0003000000142492354,
+      0.0003000000142492354,
+      0.0003000000142492354,
+      0.0003000000142492354,
+      0.0003000000142492354,
+      0.0003000000142492354,
+      0.0003000000142492354,
+      0.0003000000142492354,
+      0.0003000000142492354,
+      0.0003000000142492354,
+      0.0003000000142492354,
+      0.0001500000071246177,
+      0.0001500000071246177,
+      0.0001500000071246177,
+      0.0001500000071246177,
+      0.0001500000071246177,
+      0.0001500000071246177,
+      0.0001500000071246177,
+      0.0001500000071246177,
+      0.0001500000071246177,
+      0.0001500000071246177
+    ]
+  },
+  "diagnosticos_validados": {
+    "manzano": [
+      "roya del manzano",
+      "roya del manzano y cedro",
+      "cedar apple rust",
+      "gymnosporangium juniperi",
+      "saludable",
+      "planta sana",
+      "sin enfermedad",
+      "healthy"
+    ],
+    "manzana": [
+      "roya del manzano",
+      "roya del manzano y cedro",
+      "cedar apple rust",
+      "gymnosporangium juniperi",
+      "saludable",
+      "planta sana",
+      "sin enfermedad",
+      "healthy"
+    ],
+    "malus domestica": [
+      "roya del manzano",
+      "roya del manzano y cedro",
+      "cedar apple rust",
+      "gymnosporangium juniperi",
+      "saludable",
+      "planta sana",
+      "sin enfermedad",
+      "healthy"
+    ],
+    "apple": [
+      "roya del manzano",
+      "roya del manzano y cedro",
+      "cedar apple rust",
+      "gymnosporangium juniperi",
+      "saludable",
+      "planta sana",
+      "sin enfermedad",
+      "healthy"
+    ]
+  },
+  "umbral_lesion": 0.55,
+  "uso_local": "Piloto no comercial de manzano con roya del cedro o sano"
+}

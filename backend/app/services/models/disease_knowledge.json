@@ -1,0 +1,85 @@
+{
+  "_descripcion": "Base de conocimiento editable: texto base (explicación y recomendaciones) por enfermedad. NO se usa para identificar nada: solo se muestra DESPUÉS de que el modelo CNN decidió la enfermedad. Para una enfermedad nueva agrega una entrada con su mismo nombre del dataset; si falta, se usa '_generico' y Flora completa la explicación.",
+  "_generico": {
+    "explicacion": "El modelo identificó patrones visuales compatibles con esta enfermedad. Confirma el diagnóstico con un técnico agrícola antes de aplicar tratamientos.",
+    "recomendaciones": [
+      "Aísla la planta afectada y retira las partes muy dañadas.",
+      "Evita mojar el follaje y mejora la ventilación.",
+      "Consulta con un agrónomo para confirmar el diagnóstico y elegir el tratamiento adecuado."
+    ]
+  },
+  "Sana": {
+    "explicacion": "No se detectaron patrones visuales de enfermedad en la imagen.",
+    "recomendaciones": [
+      "Mantén el riego y la fertilización actuales.",
+      "Continúa el monitoreo semanal preventivo."
+    ]
+  },
+  "Tuberculosis": {
+    "explicacion": "Se asocia con la formación de tubérculos o agallas en tallos y ramas que debilitan la planta y facilitan la entrada de otros patógenos.",
+    "recomendaciones": [
+      "Poda y destruye (no composteles) las ramas con tubérculos, desinfectando las herramientas entre cortes.",
+      "Protege las heridas de poda con pasta cicatrizante.",
+      "Evita heridas mecánicas y el exceso de humedad en el follaje.",
+      "Consulta con un técnico agrícola para confirmar el agente causal y el tratamiento."
+    ]
+  },
+  "Roya del café": {
+    "explicacion": "Hongo (Hemileia vastatrix) que produce manchas amarillas con polvillo anaranjado en el envés de las hojas y provoca caída prematura del follaje.",
+    "recomendaciones": [
+      "Aplica fungicidas cúpricos o sistémicos según la recomendación técnica local.",
+      "Mejora la aireación con podas y regula la sombra del cafetal.",
+      "Fertiliza de forma balanceada para fortalecer la planta.",
+      "Monitorea las hojas jóvenes cada semana en época de lluvias."
+    ]
+  },
+  "Oídio": {
+    "explicacion": "Hongo que forma un polvillo blanquecino sobre hojas y brotes, favorecido por humedad ambiental alta y poca ventilación.",
+    "recomendaciones": [
+      "Retira y elimina las hojas muy cubiertas por el polvillo blanco.",
+      "Mejora la circulación del aire y evita regar sobre las hojas.",
+      "Aplica azufre mojable o un fungicida específico para oídio.",
+      "Evita el exceso de fertilizante nitrogenado."
+    ]
+  },
+  "Antracnosis": {
+    "explicacion": "Enfermedad fúngica que causa manchas oscuras y hundidas en hojas, tallos o frutos, favorecida por lluvias y humedad.",
+    "recomendaciones": [
+      "Elimina y destruye las partes afectadas.",
+      "Aplica fungicida cúprico o protectante según la dosis recomendada.",
+      "Evita el riego por aspersión y los encharcamientos."
+    ]
+  },
+  "Mildiu": {
+    "explicacion": "Oomiceto que produce manchas amarillas en el haz y moho grisáceo en el envés de las hojas, con humedad alta.",
+    "recomendaciones": [
+      "Mejora la ventilación para reducir la humedad entre plantas.",
+      "Aplica fungicidas específicos para mildiu.",
+      "Retira los restos de hojas caídas del suelo."
+    ]
+  },
+  "Mancha bacteriana": {
+    "explicacion": "Infección bacteriana que causa pequeñas manchas oscuras con halo amarillo en hojas y frutos; se propaga con el agua.",
+    "recomendaciones": [
+      "Evita el riego por aspersión y el exceso de humedad.",
+      "Usa semillas certificadas y rota cultivos.",
+      "Aplica productos cúpricos preventivos según la recomendación técnica."
+    ]
+  },
+  "Tizón temprano": {
+    "explicacion": "Hongo (Alternaria) que causa manchas marrones con anillos concéntricos en hojas viejas.",
+    "recomendaciones": [
+      "Retira y destruye las hojas afectadas.",
+      "Aplica fungicida a base de cobre cada 7-10 días.",
+      "Evita el riego por aspersión sobre el follaje."
+    ]
+  },
+  "Tizón tardío": {
+    "explicacion": "Oomiceto (Phytophthora infestans) que causa manchas oscuras de aspecto aceitoso y avanza muy rápido con clima fresco y húmedo.",
+    "recomendaciones": [
+      "Retira de inmediato las plantas o partes muy afectadas.",
+      "Aplica fungicidas específicos de forma preventiva.",
+      "Evita el exceso de humedad y mejora el drenaje."
+    ]
+  }
+}

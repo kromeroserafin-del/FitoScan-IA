@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FitoScan — Chatbot agrícola</title>
+  <script>window.FITOSCAN_AUTHORIZED = Boolean(localStorage.getItem("fitoscan_token")); if (!window.FITOSCAN_AUTHORIZED) location.replace("index.html");</script>
+  <link rel="stylesheet" href="css/styles.css?v=22" />
+  <link rel="stylesheet" href="css/flora-avatar.css?v=10" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/",
+        "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.3.0/lib/three-vrm.module.js",
+        "@pixiv/three-vrm-animation": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm-animation@3.3.0/lib/three-vrm-animation.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar__brand"><span class="sidebar__brand-icon">🌿</span><span>FitoScan <small>AI</small></span></div>
+      <nav>
+        <a class="nav-link" href="dashboard.html">Panel principal</a>
+        <a class="nav-link" href="diagnostico.html">Diagnóstico inteligente</a>
+        <a class="nav-link" href="chatbot.html">Flora asistente</a>
+        <a class="nav-link" href="seguimiento.html">Mis cultivos</a>
+        <a class="nav-link" href="clima.html">Clima</a>
+        <a class="nav-link" href="historial.html">Historial</a>
+      </nav>
+      <div class="sidebar__footer">FitoScan v2.0 · IA + Deep Learning</div>
+    </aside>
+
+    <main class="main-content">
+      <div class="topbar">
+        <div class="flex items-center gap-12">
+          <button class="menu-toggle" id="menu-toggle">☰</button>
+          <h1>Chatbot agrícola inteligente</h1>
+        </div>
+        <div class="topbar__user">
+          <span>👤 <strong id="current-user-name">Usuario</strong></span>
+          <button class="btn btn-secondary" id="logout-btn">Salir</button>
+        </div>
+      </div>
+
+      <div class="chat-layout">
+        <div class="card avatar-panel">
+          <div class="avatar" id="avatar">
+            <div class="flora-avatar flora-avatar--chat" id="flora-avatar-chat" data-flora-avatar data-eager="true">
+              <img class="flora-avatar__image" src="assets/flora/flora-referencia.png" alt="Flora, asistente agrícola de FitoScan" loading="eager" />
+            </div>
+          </div>
+          <strong>FLORA</strong>
+          <span class="text-muted" style="font-size:0.78rem">Asistente agrícola inteligente</span>
+          <span class="avatar__status" id="avatar-status" role="status" aria-live="polite">Esperando tu consulta</span>
+          <p class="text-muted" style="font-size:0.8rem">
+            Pregúntame sobre plagas, riego, fertilización o el resultado de tu último diagnóstico.
+          </p>
+        </div>
+
+        <div class="chat-window">
+          <p class="text-muted chat-conversation-actions" id="chat-conversation-title" role="status"></p>
+          <div class="chat-messages" id="chat-messages" role="log" aria-label="Conversación con Flora" aria-live="polite"></div>
+          <div class="chat-voice-bar">
+            <label class="chat-voice-toggle" for="tts-auto">
+              <input id="tts-auto" type="checkbox" />
+              Leer automáticamente
+            </label>
+            <button class="btn btn-secondary" id="tts-play" type="button">🔊 Escuchar respuesta</button>
+            <button class="btn btn-secondary" id="tts-pause" type="button" disabled>⏸ Pausar voz</button>
+            <button class="btn btn-secondary" id="tts-stop" type="button" disabled>⏹ Detener voz</button>
+            <span class="chat-voice-status" id="tts-status" role="status" aria-live="polite"></span>
+          </div>
+          <div class="chat-input-bar">
+            <input type="text" id="chat-input" placeholder="Escribe tu consulta agrícola..." aria-label="Escribe tu consulta agrícola" />
+            <button class="btn btn-primary" id="chat-send" type="button">Enviar</button>
+            <button class="btn btn-secondary" id="mic-btn" type="button" title="Hablar con el asistente" aria-label="Hablar con el asistente">🎤</button>
+          </div>
+          <div class="chat-conversation-toolbar">
+            <a class="chat-conversation-link" href="chatbot.html">
+              <span class="chat-conversation-plus" aria-hidden="true">+</span>
+              <span>Nueva conversación</span>
+            </a>
+            <a class="chat-conversation-link" href="historial.html?tipo=flora">
+              <span class="chat-conversation-history" aria-hidden="true"></span>
+              <span>Conversaciones guardadas</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="js/config.js?v=12"></script>
+  <script src="js/api.js?v=21"></script>
+  <script src="js/auth.js?v=13"></script>
+  <script src="js/nav.js?v=13"></script>
+  <script src="js/avatar.js?v=25"></script>
+  <script src="js/chatbot.js?v=21"></script>
+  <script type="module" src="js/flora-avatar.js?v=39"></script>
+  <script type="module" src="js/flora-avatar-3d.js?v=19"></script>
+</body>
+</html>

@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FitoScan — Diagnóstico</title>
+  <script>window.FITOSCAN_AUTHORIZED = Boolean(localStorage.getItem("fitoscan_token")); if (!window.FITOSCAN_AUTHORIZED) location.replace("index.html");</script>
+  <link rel="stylesheet" href="css/styles.css?v=23" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar__brand"><span class="sidebar__brand-icon">🌿</span> FitoScan</div>
+      <nav>
+        <a class="nav-link" href="dashboard.html">Panel principal</a>
+        <a class="nav-link" href="diagnostico.html">Diagnóstico inteligente</a>
+        <a class="nav-link" href="chatbot.html">Flora, asistente</a>
+        <a class="nav-link" href="seguimiento.html">Mis cultivos</a>
+        <a class="nav-link" href="clima.html">Clima</a>
+        <a class="nav-link" href="historial.html">Historial</a>
+      </nav>
+      <div class="sidebar__footer">FitoScan v2.0 · IA + Deep Learning</div>
+    </aside>
+
+    <main class="main-content">
+      <div class="topbar">
+        <div class="flex items-center gap-12">
+          <button class="menu-toggle" id="menu-toggle">☰</button>
+          <h1>Diagnóstico por imagen</h1>
+        </div>
+        <div class="topbar__user">
+          <span>👤 <strong id="current-user-name">Usuario</strong></span>
+          <button class="btn btn-secondary" id="logout-btn">Salir</button>
+        </div>
+      </div>
+
+      <div class="diagnosis-layout">
+        <div class="card diagnosis-workspace">
+          <h2>Imagen de la planta</h2>
+          <div class="diagnosis-options">
+            <button class="diagnosis-option" id="upload-zone" type="button">
+              <span class="feature-icon" aria-hidden="true">⇧</span>
+              <strong>Subir imagen</strong>
+              <span>Selecciona o arrastra una foto JPG o PNG de hasta 10 MB.</span>
+            </button>
+            <button class="diagnosis-option" id="open-camera-btn" type="button">
+              <span class="feature-icon" aria-hidden="true">◎</span>
+              <strong>Tomar fotografía</strong>
+              <span>Usa la cámara para encuadrar la zona afectada.</span>
+            </button>
+          </div>
+          <input type="file" id="file-input" accept="image/jpeg,image/png" class="hidden" />
+          <section id="camera-panel" class="hidden mt-16" aria-label="Cámara">
+            <div class="diagnosis-camera-frame">
+              <video id="camera-video" autoplay muted playsinline></video>
+            </div>
+            <p class="text-muted">Centra la hoja, el tallo o el fruto en el marco. Procura que la zona afectada esté bien iluminada y enfocada.</p>
+            <label for="diagnosis-camera-facing">Cámara</label>
+            <select class="form-control" id="diagnosis-camera-facing">
+              <option value="environment">Trasera</option>
+              <option value="user">Frontal</option>
+            </select>
+            <div class="page-actions">
+              <button class="btn btn-primary" id="capture-camera-btn" type="button" disabled>Capturar fotografía</button>
+              <button class="btn btn-secondary" id="close-camera-btn" type="button">Cerrar cámara</button>
+            </div>
+          </section>
+
+          <section id="capture-review" class="hidden mt-16" aria-label="Revisar fotografía">
+            <img id="capture-preview" class="preview-image" alt="Fotografía recién capturada" />
+            <div class="page-actions">
+              <button class="btn btn-primary" id="confirm-camera-btn" type="button">Confirmar fotografía</button>
+              <button class="btn btn-secondary" id="retake-camera-btn" type="button">Repetir fotografía</button>
+              <button class="btn btn-secondary" id="discard-camera-btn" type="button">Descartar captura</button>
+            </div>
+          </section>
+
+          <img id="preview-image" class="preview-image hidden" alt="Imagen original seleccionada para el análisis" />
+
+          <div class="page-actions mt-16 hidden" id="image-actions">
+            <button class="btn btn-secondary" id="change-image-btn" type="button">Cambiar imagen</button>
+            <button class="btn btn-secondary" id="cancel-image-btn" type="button">Eliminar imagen</button>
+          </div>
+
+          <button class="btn btn-primary btn-block mt-16" id="analyze-btn" disabled>Analizar planta con IA</button>
+          <p id="diagnosis-status" class="text-muted" role="status"></p>
+          <p class="auth-error" id="diag-error" role="alert"></p>
+          <p class="text-muted hidden" id="diag-aviso">No hay un motor de diagnóstico disponible en este momento. Inténtalo nuevamente más adelante.</p>
+          <button class="btn btn-secondary btn-block mt-8 hidden" id="reset-btn">↺ Reiniciar diagnóstico</button>
+        </div>
+
+        <div class="card result-panel diagnosis-results" id="result-panel">
+          <h2>Resultado del diagnóstico</h2>
+
+          <p><strong>Planta detectada:</strong> <span id="result-planta">—</span></p>
+          <p><strong>Nombre científico:</strong> <em id="result-cientifico">—</em></p>
+          <p><strong>Confianza orientativa de planta:</strong> <span id="plant-confidence-value">—</span></p>
+          <div class="confidence-bar"><div class="confidence-bar__fill" id="plant-confidence-fill" style="width:0%"></div></div>
+
+          <p class="mt-8"><strong>Posible enfermedad:</strong> <span id="result-enfermedad">—</span></p>
+          <p><strong>Confianza orientativa de enfermedad:</strong> <span id="disease-confidence-value">—</span></p>
+          <div class="confidence-bar"><div class="confidence-bar__fill" id="disease-confidence-fill" style="width:0%"></div></div>
+
+          <p class="mt-8"><strong>Estado:</strong> <span id="result-estado" class="badge">—</span></p>
+          <p><strong>Nivel de gravedad:</strong> <span id="result-gravedad" class="badge">—</span></p>
+
+          <ul class="text-muted" id="result-advertencias"></ul>
+          <h3 id="result-findings-title">Interpretación del resultado</h3>
+          <p class="text-muted" id="result-explicacion">—</p>
+
+          <section id="result-segmentacion" class="segmentation-block" aria-labelledby="segment-title">
+            <h3 id="segment-title">Análisis de zonas afectadas</h3>
+            <p class="text-muted" id="segment-status" role="status"></p>
+            <p id="segment-values" class="hidden"></p>
+            <progress id="segment-progress" class="hidden" max="100" aria-label="Superficie vegetal afectada"></progress>
+            <div class="segment-controls hidden" id="segment-controls" aria-label="Vista de segmentación">
+              <button class="btn btn-secondary" type="button" data-view="original">Ver imagen original</button>
+              <button class="btn btn-secondary" type="button" data-view="overlay">Ver zonas afectadas</button>
+              <button class="btn btn-secondary" type="button" data-view="mask">Ver máscara</button>
+              <label id="segment-opacity-control">Opacidad <input id="segment-opacity" type="range" min="0" max="100" value="55" /></label>
+            </div>
+            <figure class="segment-figure hidden" id="segment-figure">
+              <img id="segment-image" alt="Imagen del diagnóstico" />
+              <span id="segment-tint" hidden></span>
+            </figure>
+          </section>
+          <h3>Recomendaciones</h3>
+          <p class="text-muted" style="margin-bottom:4px"><strong>Tratamiento, prevención y cuidados:</strong></p>
+          <ul id="result-recomendaciones"></ul>
+          <a class="btn btn-secondary btn-block mt-8" id="ask-flora-btn" href="chatbot.html">💬 Preguntar a Flora sobre este diagnóstico</a>
+          <p class="text-muted" id="result-date"></p>
+          <button class="btn btn-primary btn-block mt-8 hidden" id="start-followup-btn" type="button">Iniciar seguimiento</button>
+          <p class="text-muted hidden" id="result-fuente" style="font-size:.8rem;text-align:center;margin-top:8px">✨ Analizado con IA visual</p>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="js/config.js?v=12"></script>
+  <script src="js/api.js?v=21"></script>
+  <script src="js/auth.js?v=13"></script>
+  <script src="js/nav.js?v=13"></script>
+  <script src="js/diagnostico.js?v=24"></script>
+</body>
+</html>
