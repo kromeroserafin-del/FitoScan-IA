@@ -20,6 +20,13 @@ document.addEventListener("DOMContentLoaded", () => {
   let generationVoz = 0;
   const synthesis = window.speechSynthesis;
   const ttsSupported = Boolean(synthesis && typeof window.SpeechSynthesisUtterance === "function");
+  const floraVoice = speechSynthesis.getVoices().find(
+  v => v.name === "Google español de Estados Unidos"
+);
+if (floraVoice) {
+  utterance.voice = floraVoice;
+  utterance.lang = floraVoice.lang;
+}
   ttsPlayBtn.disabled = true;
   ttsPauseBtn.disabled = true;
   ttsStopBtn.disabled = true;
