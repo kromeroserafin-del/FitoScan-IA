@@ -232,19 +232,25 @@ if (floraVoice) {
   // ---------------- Síntesis de voz (Text To Speech) ----------------
   function seleccionarVozEspanola() {
     if (!ttsSupported) return null;
-    const voces = synthesis.getVoices().filter((voz) => /^es(?:-|$)/i.test(voz.lang || ""));
-    const nombresFemeninos = /\b(?:female|woman|mujer|helena|laura|sabina|paulina|monica|dalia|lucia|elvira|maria|carmen|irene|sofia|valentina|angelica)\b/i;
-    return voces
-      .map((voz) => {
-        const idioma = (voz.lang || "").toLowerCase().replace("_", "-");
-        const nombre = String(voz.name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-        const femenina = String(voz.gender || "").toLowerCase() === "female" || nombresFemeninos.test(nombre);
-        const prioridadIdioma = idioma === "es-es" ? 20 : idioma === "es-mx" ? 19 : 10;
-        return { voz, puntuacion: (femenina ? 100 : 0) + prioridadIdioma + (voz.default ? 1 : 0) };
-      })
-      .sort((a, b) => b.puntuacion - a.puntuacion)[0]?.voz || null;
-  }
+    const voces = synthesis.getVoices();
+    const preferidas = [
+      "Google español de Estados Unidos",
+      "Microsoft Sabina",
+      "Microsoft Helena",
+      "Microsoft Laura",
+      "Microsoft Dalia"
+    ];
 
+    for (const nombre of preferidas) {
+      const voz = voces.find(v =>
+        v.name.toLowerCase().includes(nombre.toLowerCase()) &&
+        /^es(?:-|$)/i.test(v.lang || "")
+      );
+      if (voz) return voz;
+    }
+
+    return null;
+  }
   function actualizarControlesVoz(estado) {
     const hablando = estado === "hablando" || estado === "pausado";
     ttsPauseBtn.disabled = !hablando;
@@ -258,9 +264,16 @@ if (floraVoice) {
     synthesis.cancel();
     const utterance = new window.SpeechSynthesisUtterance(texto);
     const voz = seleccionarVozEspanola();
+    if (!voz) {
+      actualizarControlesVoz("lista");
+      ttsStatus.textContent = "Voz de Flora no disponible. Intente nuevamente.";
+      FitoscanAvatar.idle();
+      return;
+    }
     utterance.lang = voz ? voz.lang : "es-ES";
     if (voz) utterance.voice = voz;
-    utterance.rate = 1;
+    utterance.rate = 0.95;
+    utterance.pitch = 1.05;
     ttsStatus.textContent = voz
       ? `Voz: ${voz.name}`
       : "No hay voces españolas instaladas; se usará la voz predeterminada del navegador.";
