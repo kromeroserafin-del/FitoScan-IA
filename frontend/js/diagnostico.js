@@ -1,69 +1,81 @@
-// Módulo de diagnóstico por imagen: sube la foto, llama al backend (CNN) y renderiza el resultado.
+// Flujo de diagnóstico por imagen.
 document.addEventListener("DOMContentLoaded", () => {
   if (!window.FITOSCAN_AUTHORIZED) return;
-  const uploadZone = document.getElementById("upload-zone");
-  const fileInput = document.getElementById("file-input");
-  const previewImage = document.getElementById("preview-image");
-  const imageActions = document.getElementById("image-actions");
-  const changeImageBtn = document.getElementById("change-image-btn");
-  const cancelImageBtn = document.getElementById("cancel-image-btn");
-  const analyzeBtn = document.getElementById("analyze-btn");
-  const resetBtn = document.getElementById("reset-btn");
-  const resultPanel = document.getElementById("result-panel");
-  const startFollowupBtn = document.getElementById("start-followup-btn");
-  const errorBox = document.getElementById("diag-error");
 
-  const TIPOS_VALIDOS = ["image/jpeg", "image/png"];
+  const byId = (id) => document.getElementById(id);
+  const cambiarEtiqueta = (button, text) => { button.querySelector(".action-label").textContent = text; };
+  const memoria = FitoscanSesion.modulo("diagnostico");
+  const inicial = memoria.leer();
+  const workspace = byId("diagnosis-workspace");
+  const source = byId("diagnosis-source");
+  const selection = byId("selected-image");
+  const processing = byId("diagnosis-processing");
+  const processingTitle = byId("processing-title");
+  const processingMessage = processing.querySelector('[role="status"]');
+  const uploadZone = byId("upload-zone");
+  const fileInput = byId("file-input");
+  const previewImage = byId("preview-image");
+  const analyzeBtn = byId("analyze-btn");
+  const resultPanel = byId("result-panel");
+  const startFollowupBtn = byId("start-followup-btn");
+  const errorBox = byId("diag-error");
+  const facing = byId("diagnosis-camera-facing");
+  const cameraPanel = byId("camera-panel");
+  const video = byId("camera-video");
+  const openCamera = byId("open-camera-btn");
+  const capture = byId("capture-camera-btn");
 
+  let stage = "initial";
   let selectedFile = null;
   let previewUrl = null;
   let imageVersion = 0;
-  let analyzing = false;
   let diagnosed = null;
-  let pendingPhoto = null;
-  let pendingUrl = null;
+  let request = null;
   let stream = null;
   let cameraVersion = 0;
-  const facing = document.getElementById("diagnosis-camera-facing");
-  const cameraPanel = document.getElementById("camera-panel");
-  const video = document.getElementById("camera-video");
-  const openCamera = document.getElementById("open-camera-btn");
-  const capture = document.getElementById("capture-camera-btn");
-  const review = document.getElementById("capture-review");
-  const capturePreview = document.getElementById("capture-preview");
-  const status = document.getElementById("diagnosis-status");
+  let solicitud = inicial.solicitud || null;
 
-  function discardCapture() {
-    pendingPhoto = null;
-    capturePreview.removeAttribute("src");
-    if (pendingUrl) URL.revokeObjectURL(pendingUrl);
-    pendingUrl = null;
-    review.classList.add("hidden");
-    analyzeBtn.disabled = analyzing || !selectedFile;
+  function showStage(next) {
+    stage = next;
+    const busy = next === "processing";
+    workspace.classList.toggle("hidden", busy || next === "result");
+    source.classList.toggle("hidden", !["initial", "change"].includes(next));
+    selection.classList.toggle("hidden", next !== "selected");
+    cameraPanel.classList.toggle("hidden", next !== "camera");
+    processing.classList.toggle("hidden", !busy);
+    resultPanel.classList.toggle("show", next === "result");
+    byId("keep-image-btn").classList.toggle("hidden", next !== "change");
   }
+
+  function clearError() {
+    errorBox.style.display = "none";
+  }
+
   function stopCamera() {
     cameraVersion++;
     stream?.getTracks().forEach((track) => track.stop());
     stream = null;
     video.srcObject = null;
-    cameraPanel.classList.add("hidden");
     capture.disabled = true;
-    openCamera.disabled = false;
   }
 
-  openCamera.addEventListener("click", async () => {
-    if (analyzing) return;
+  function returnToSelection() {
+    imageVersion++;
     stopCamera();
-    discardCapture();
-    errorBox.style.display = "none";
+    showStage(selectedFile ? "selected" : "initial");
+  }
+
+  async function startCamera() {
+    imageVersion++;
+    stopCamera();
+    clearError();
     if (!navigator.mediaDevices?.getUserMedia) {
+      returnToSelection();
       fitoscanShow(errorBox, "La cámara requiere HTTPS o localhost. También puedes subir una fotografía.");
       return;
     }
-    const version = ++cameraVersion;
-    openCamera.disabled = true;
-    cameraPanel.classList.remove("hidden");
-    analyzeBtn.disabled = true;
+    const version = cameraVersion;
+    showStage("camera");
     try {
       const incoming = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: facing.value } },
@@ -79,31 +91,15 @@ document.addEventListener("DOMContentLoaded", () => {
       if (version === cameraVersion) capture.disabled = false;
     } catch {
       if (version !== cameraVersion) return;
-      stopCamera();
-      analyzeBtn.disabled = analyzing || !selectedFile;
+      returnToSelection();
       fitoscanShow(errorBox, "No se pudo abrir la cámara. Revisa los permisos o sube una imagen.");
     }
-  });
-  facing.addEventListener("change", () => {
-    if (!cameraPanel.classList.contains("hidden")) {
-      stopCamera();
-      openCamera.click();
-    }
-  });
-  document.getElementById("retake-camera-btn").addEventListener("click", () => openCamera.click());
-  document.getElementById("discard-camera-btn").addEventListener("click", discardCapture);
-  document.getElementById("confirm-camera-btn").addEventListener("click", () => {
-    if (pendingPhoto) handleFile(pendingPhoto);
-  });
+  }
 
-  document.getElementById("close-camera-btn").addEventListener("click", () => {
-    stopCamera();
-    analyzeBtn.disabled = analyzing || !selectedFile;
-  });
-  window.addEventListener("pagehide", () => {
-    stopCamera();
-    discardCapture();
-  });
+  openCamera.addEventListener("click", startCamera);
+  facing.addEventListener("change", startCamera);
+  byId("close-camera-btn").addEventListener("click", returnToSelection);
+
   capture.addEventListener("click", () => {
     if (!stream || !video.videoWidth || !video.videoHeight) return;
     const version = cameraVersion;
@@ -115,81 +111,62 @@ document.addEventListener("DOMContentLoaded", () => {
     canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
     canvas.toBlob((blob) => {
       if (version !== cameraVersion) return;
-      stopCamera();
-      if (blob) {
-        pendingPhoto = new File([blob], "captura.jpg", { type: "image/jpeg" });
-        pendingUrl = URL.createObjectURL(blob);
-        capturePreview.src = pendingUrl;
-        review.classList.remove("hidden");
-      }
-      else {
-        analyzeBtn.disabled = analyzing || !selectedFile;
+      capture.disabled = false;
+      if (!blob) {
         fitoscanShow(errorBox, "No se pudo guardar la captura. Inténtalo de nuevo.");
+        return;
       }
+      handleFile(new File([blob], "captura.jpg", { type: "image/jpeg" }));
     }, "image/jpeg", 0.9);
   });
 
-  // Si no hay ningún modelo disponible se avisa de forma amable; el detalle técnico queda en el log del backend.
-  // Muestra el estado real del diagnóstico: CNN local, fallback Gemini o no disponible.
-  const avisoBox = document.getElementById("diag-aviso");
   FitoscanAPI.estadoDiagnostico()
-    .then((estado) => {
-      modelStatus = estado.segmentacion;
-      const cnnLocal = !!(estado.modelo_planta && estado.modelo_enfermedad);
-      if (cnnLocal) {
-        avisoBox.classList.add("hidden");
-        return;
-      }
-      if (estado.disponible && estado.fuente_activa === "gemini_vision") {
-        avisoBox.textContent = "El modelo CNN local está pendiente de validación. Mientras tanto, el análisis visual usa un fallback temporal por Gemini con resultados orientativos.";
-        avisoBox.classList.remove("hidden");
-        return;
-      }
-      if (!estado.disponible) {
-        avisoBox.textContent = "No hay un motor de diagnóstico disponible en este momento. El diagnóstico automático está pendiente hasta contar con modelos validados.";
-        avisoBox.classList.remove("hidden");
-      }
-    })
+    .then((estado) => { modelStatus = estado.segmentacion; })
     .catch(() => {});
 
-  uploadZone.addEventListener("click", (event) => {
-    if (event.target !== fileInput) fileInput.click();
-  });
-
-  ["dragover", "dragenter"].forEach((evt) =>
-    uploadZone.addEventListener(evt, (e) => {
+  uploadZone.addEventListener("click", () => fileInput.click());
+  for (const event of ["dragover", "dragenter"]) {
+    uploadZone.addEventListener(event, (e) => {
       e.preventDefault();
       uploadZone.classList.add("dragover");
-    })
-  );
-  ["dragleave", "drop"].forEach((evt) =>
-    uploadZone.addEventListener(evt, (e) => {
+    });
+  }
+  for (const event of ["dragleave", "drop"]) {
+    uploadZone.addEventListener(event, (e) => {
       e.preventDefault();
       uploadZone.classList.remove("dragover");
-    })
-  );
+    });
+  }
   uploadZone.addEventListener("drop", (e) => {
     const file = e.dataTransfer.files[0];
     if (file) handleFile(file);
   });
-
   fileInput.addEventListener("change", (e) => {
     const file = e.target.files[0];
+    fileInput.value = "";
     if (file) handleFile(file);
   });
 
-  changeImageBtn.addEventListener("click", () => fileInput.click());
-  cancelImageBtn.addEventListener("click", limpiarImagenSeleccionada);
-  resetBtn.addEventListener("click", reiniciarDiagnostico);
+  byId("change-image-btn").addEventListener("click", () => {
+    clearError();
+    showStage("change");
+    uploadZone.focus();
+  });
+  byId("keep-image-btn").addEventListener("click", () => {
+    imageVersion++;
+    clearError();
+    showStage("selected");
+    byId("change-image-btn").focus();
+  });
+  for (const id of ["cancel-image-btn", "reset-selection-btn", "reset-btn"]) {
+    byId(id).addEventListener("click", resetDiagnosis);
+  }
 
   async function handleFile(file) {
-    resetSegmentAssets();
-    if (analyzing) return;
-    discardCapture();
-    stopCamera();
-    analyzeBtn.disabled = !selectedFile;
-    errorBox.style.display = "none";
-    if (!TIPOS_VALIDOS.includes(file.type)) {
+    if (stage === "processing" || stage === "result") return;
+    const version = ++imageVersion;
+    clearError();
+    if (!["image/jpeg", "image/png"].includes(file.type)) {
       fitoscanShow(errorBox, "Formato no soportado. Usa una imagen JPG o PNG.");
       return;
     }
@@ -197,8 +174,6 @@ document.addEventListener("DOMContentLoaded", () => {
       fitoscanShow(errorBox, "La imagen supera los 10 MB.");
       return;
     }
-    limpiarImagenSeleccionada();
-    const version = imageVersion;
     const url = URL.createObjectURL(file);
     const image = new Image();
     image.src = url;
@@ -206,7 +181,8 @@ document.addEventListener("DOMContentLoaded", () => {
       await image.decode();
       if (version !== imageVersion) return;
       if (Math.min(image.naturalWidth, image.naturalHeight) < 150) {
-        throw new Error("Usa una imagen de al menos 150 píxeles por lado.");
+        fitoscanShow(errorBox, "Usa una imagen de al menos 150 píxeles por lado.");
+        return;
       }
       const sample = document.createElement("canvas");
       sample.width = sample.height = 96;
@@ -229,79 +205,153 @@ document.addEventListener("DOMContentLoaded", () => {
       if (brightness < 40 || brightness > 220 || edgeEnergy / luminance.length < 20) {
         fitoscanShow(errorBox, "La foto puede tener poca nitidez o iluminación inadecuada. Puedes cambiarla antes de analizar.");
       }
+      stopCamera();
+      guardarSeleccion = memoria.guardarArchivo("seleccion", file);
+      const persisted = await guardarSeleccion;
+      if (version !== imageVersion) return;
+      clearSelection();
       previewUrl = url;
       selectedFile = file;
       previewImage.src = url;
-      previewImage.classList.remove("hidden");
-      imageActions.classList.remove("hidden");
-      analyzeBtn.disabled = !cameraPanel.classList.contains("hidden");
-    } catch (error) {
-      if (version === imageVersion) fitoscanShow(errorBox, image.naturalWidth ? error.message : "No se pudo leer la imagen.");
+      solicitud = null;
+      memoria.actualizar({ id: null, solicitud: null, seleccion: true, vista: null, scroll: 0 });
+      showStage("selected");
+      analyzeBtn.focus();
+      if (!persisted) fitoscanShow(errorBox, "La foto se puede analizar aquí, pero no se pudo guardar para después.");
+    } catch {
+      if (version === imageVersion) fitoscanShow(errorBox, "No se pudo leer la imagen.");
     } finally {
       if (previewUrl !== url) URL.revokeObjectURL(url);
     }
   }
 
-  // Permite corregir una imagen equivocada antes de enviarla al análisis.
-  function limpiarImagenSeleccionada() {
-    if (analyzing) return;
-    diagnosed = null;
-    resultPanel.classList.remove("show");
-    startFollowupBtn.classList.add("hidden");
-    resetBtn.classList.add("hidden");
-    imageVersion++;
+  function clearSelection() {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = null;
     selectedFile = null;
+    previewImage.removeAttribute("src");
     fileInput.value = "";
-    previewImage.src = "";
-    previewImage.classList.add("hidden");
-    imageActions.classList.add("hidden");
-    uploadZone.classList.remove("hidden");
-    analyzeBtn.disabled = true;
   }
 
-  function reiniciarDiagnostico() {
-    if (analyzing) return;
+  function resetDiagnosis() {
+    if (selectedFile && !window.confirm("¿Descartar la fotografía de este diagnóstico?")) return;
+    request?.abort();
+    request = null;
+    solicitud = null;
+    const id = memoria.leer().id;
+    memoria.limpiar();
+    memoria.borrarArchivo("seleccion");
+    for (const key of ["original", "overlay", "mask"]) memoria.borrarArchivo(key + "-" + id);
+    byId("reconnect-diagnosis-btn").classList.add("hidden");
+    imageVersion++;
+    diagnosed = null;
     stopCamera();
-    discardCapture();
-    limpiarImagenSeleccionada();
-    resultPanel.classList.remove("show");
-    startFollowupBtn.classList.add("hidden");
-    resetBtn.classList.add("hidden");
+    clearSelection();
+    resetSegmentAssets();
+    clearError();
+    history.replaceState(null, "", "diagnostico.html");
+    showStage("initial");
+    uploadZone.focus();
   }
 
-  analyzeBtn.addEventListener("click", async () => {
-    if (!selectedFile || pendingPhoto || analyzing || !cameraPanel.classList.contains("hidden")) return;
-    analyzing = true;
-    openCamera.disabled = true;
-    analyzeBtn.disabled = true;
-    analyzeBtn.innerHTML = '<span class="spinner" aria-hidden="true"></span> Analizando planta…';
-    status.textContent = "Análisis en curso.";
+  function beginRequest(title, message) {
+    const controller = new AbortController();
+    request = controller;
+    processingTitle.textContent = title;
+    processingMessage.textContent = message;
+    showStage("processing");
+    processingTitle.focus();
+    return controller;
+  }
 
-    const formData = new FormData();
-    formData.append("imagen", selectedFile);
-
-    let resultado;
-    try {
-      // El backend guarda el resultado en la base de datos asociado al usuario autenticado.
-      resultado = await FitoscanAPI.diagnosticar(formData);
-    } catch (err) {
-      fitoscanShow(errorBox, err.message || "No se pudo analizar la imagen. Inténtalo de nuevo.");
+  byId("abort-diagnosis-btn").addEventListener("click", () => {
+    if (!request) return;
+    if (solicitud) {
+      location.href = "dashboard.html";
       return;
-    } finally {
-      analyzing = false;
-      openCamera.disabled = false;
-      analyzeBtn.disabled = false;
-      analyzeBtn.textContent = "Analizar planta con IA";
-      status.textContent = "";
     }
+    request.abort();
+    request = null;
+    history.replaceState(null, "", "diagnostico.html");
+    showStage("initial");
+  });
 
-    errorBox.style.display = "none";
-    diagnosed = resultado;
-    if (resultado.id) history.replaceState(null, "", "diagnostico.html?id=" + encodeURIComponent(resultado.id));
-    renderResultado(resultado);
-    resetBtn.classList.remove("hidden");
+  let guardarSeleccion = Promise.resolve(true);
+  const esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  async function procesar(trabajo, archivo, reanudar) {
+    const controller = beginRequest("Procesando fotografía", "El análisis puede continuar mientras visitas otros módulos.");
+    byId("abort-diagnosis-btn").textContent = "Volver al panel";
+    function comenzar() {
+      if (!archivo) {
+        const error = new Error("La foto temporal ya no está disponible. Selecciona una imagen para reintentar.");
+        error.finalizado = true;
+        throw error;
+      }
+      const form = new FormData();
+      form.append("imagen", archivo);
+      return FitoscanAPI.iniciarTrabajoDiagnostico(trabajo, form, controller.signal);
+    }
+    try {
+      let estado;
+      if (reanudar) {
+        try {
+          estado = await FitoscanAPI.consultarTrabajoDiagnostico(trabajo, controller.signal);
+        } catch (error) {
+          if (error.status !== 404 || controller.signal.aborted) throw error;
+          estado = await comenzar();
+        }
+      } else {
+        await guardarSeleccion;
+        if (request !== controller) return;
+        estado = await comenzar();
+      }
+      while (estado.estado === "procesando") {
+        await esperar(document.hidden ? 5000 : 1600);
+        if (request !== controller) return;
+        estado = await FitoscanAPI.consultarTrabajoDiagnostico(trabajo, controller.signal);
+      }
+      if (request !== controller) return;
+      if (estado.estado !== "completado" || !estado.diagnostico_id) {
+        const error = new Error(estado.error || "El análisis se interrumpió. Puedes reintentarlo.");
+        error.finalizado = true;
+        throw error;
+      }
+      const result = await FitoscanAPI.obtenerDiagnostico(estado.diagnostico_id, controller.signal);
+      if (request !== controller) return;
+      result.motivo_segmentacion = estado.motivo_segmentacion;
+      request = null;
+      solicitud = null;
+      clearSelection();
+      history.replaceState(null, "", "diagnostico.html?id=" + encodeURIComponent(result.id));
+      renderResultado(result, true);
+    } catch (error) {
+      if (request !== controller) return;
+      request = null;
+      if (error.finalizado || [400, 413, 422].includes(error.status)) {
+        solicitud = null;
+        memoria.actualizar({ solicitud: null });
+      }
+      showStage(selectedFile ? "selected" : "initial");
+      if (!error.navigationChanged && !controller.signal.aborted) {
+        fitoscanShow(errorBox, error.message || "No se pudo consultar el estado del análisis.");
+        byId("reconnect-diagnosis-btn").textContent = "Recuperar análisis en curso";
+        byId("reconnect-diagnosis-btn").classList.toggle("hidden", !solicitud || Boolean(selectedFile));
+      }
+    }
+  }
+
+  byId("reconnect-diagnosis-btn").addEventListener("click", () => {
+    if (solicitud && !request) procesar(solicitud, selectedFile, true);
+    else if (memoria.leer().id && !request) recoverDiagnosis(memoria.leer().id);
+  });
+  analyzeBtn.addEventListener("click", () => {
+    if (!selectedFile || stage !== "selected" || request) return;
+    clearError();
+    const reanudar = Boolean(solicitud);
+    solicitud ||= FitoscanSesion.uuid();
+    memoria.actualizar({ solicitud });
+    procesar(solicitud, selectedFile, reanudar);
   });
 
   function pct(v) {
@@ -314,10 +364,12 @@ document.addEventListener("DOMContentLoaded", () => {
   const segmentControls = document.getElementById("segment-controls");
   const segmentFigure = document.getElementById("segment-figure");
   const segmentImage = document.getElementById("segment-image");
+  const segmentViewport = byId("segment-viewport");
+  const zoom = byId("segment-zoom");
   const segmentTint = document.getElementById("segment-tint");
   const opacity = document.getElementById("segment-opacity");
   const opacityControl = document.getElementById("segment-opacity-control");
-  const viewButtons = [...segmentControls.querySelectorAll("button")];
+  const viewButtons = [...segmentControls.querySelectorAll("[data-view]")];
   let segmentUrls = {};
   let assetVersion = 0;
   let modelStatus;
@@ -326,11 +378,30 @@ document.addEventListener("DOMContentLoaded", () => {
     assetVersion++;
     Object.values(segmentUrls).forEach((url) => URL.revokeObjectURL(url));
     segmentUrls = {};
+    segmentImage.removeAttribute("src");
+    segmentTint.style.maskImage = "";
+    segmentFigure.style.removeProperty("--zoom-width");
   }
 
-  function showSegmentView(view) {
+  function setZoom(expanded) {
+    if (expanded) {
+      segmentFigure.style.setProperty("--zoom-width", `${segmentImage.clientWidth * 2}px`);
+    } else {
+      segmentFigure.style.removeProperty("--zoom-width");
+      segmentViewport.scrollTo(0, 0);
+    }
+    segmentFigure.classList.toggle("is-zoomed", expanded);
+    segmentViewport.tabIndex = expanded ? 0 : -1;
+    zoom.setAttribute("aria-pressed", String(expanded));
+    cambiarEtiqueta(zoom, expanded ? "Restaurar tamaño" : "Ampliar");
+  }
+  zoom.addEventListener("click", () => setZoom(zoom.getAttribute("aria-pressed") !== "true"));
+
+  function showSegmentView(view, conservarZoom = false) {
+    if (!conservarZoom) setZoom(false);
     const interactive = Boolean(segmentUrls.original && segmentUrls.mask && view === "overlay");
     const source = interactive ? segmentUrls.original : segmentUrls[view];
+    if (source) memoria.actualizar({ vista: view });
     viewButtons.forEach((button) => {
       button.setAttribute("aria-pressed", String(button.dataset.view === view));
     });
@@ -338,25 +409,39 @@ document.addEventListener("DOMContentLoaded", () => {
     segmentTint.hidden = !interactive;
     segmentTint.style.maskImage = interactive ? `url("${segmentUrls.mask}")` : "";
     segmentFigure.classList.toggle("hidden", !source);
-    if (source) segmentImage.src = source;
-    else segmentImage.removeAttribute("src");
+    segmentViewport.classList.toggle("hidden", !source);
+    zoom.disabled = true;
+    if (source) {
+      if (segmentImage.getAttribute("src") !== source) segmentImage.src = source;
+      zoom.disabled = !(segmentImage.complete && segmentImage.naturalWidth);
+    } else segmentImage.removeAttribute("src");
     segmentImage.alt = {
       original: "Imagen original del diagnóstico", overlay: "Zonas afectadas destacadas en rojo",
       mask: "Máscara binaria de la lesión, en blanco",
     }[view];
   }
+  segmentImage.addEventListener("load", () => { zoom.disabled = !segmentImage.naturalWidth; });
 
   opacity.addEventListener("input", () => {
-    segmentTint.style.opacity = Number(opacity.value) / 100;
+    segmentTint.parentElement.style.opacity = Number(opacity.value) / 100;
+    memoria.actualizar({ opacidad: opacity.value });
   });
   viewButtons.forEach((button) => button.addEventListener("click", () => showSegmentView(button.dataset.view)));
 
-  async function renderSegmentacion(record) {
+  async function renderSegmentacion(record, preferencias) {
     resetSegmentAssets();
     const version = assetVersion;
     const seg = record.segmentacion;
     const valida = seg?.metodo === "unet" && !seg.aproximada && record.tiene_mascara_binaria;
     const historica = seg?.metodo === "unet" && !valida;
+    const motivos = {
+      planta_no_identificada: "La identificación de la planta quedó sin confirmar. Esta versión de U-Net requiere un manzano identificado.",
+      diagnostico_no_concluyente: "El diagnóstico quedó sin confirmar. Esta versión de U-Net está validada para manzano sano o con roya del cedro.",
+      fuera_de_dominio: `Este cultivo o diagnóstico está fuera del dominio validado. ${modelStatus?.alcance || ""}`,
+      sin_tejido: "U-Net no detectó tejido vegetal medible en esta fotografía.",
+      modelo_no_disponible: "El modelo de segmentación U-Net no está disponible.",
+      error_de_inferencia: "U-Net no pudo procesar la segmentación de esta fotografía.",
+    };
     const area = valida && Number.isFinite(seg.area_afectada) ? seg.area_afectada : null;
     segmentValues.classList.toggle("hidden", area == null);
     segmentProgress.classList.toggle("hidden", area == null);
@@ -364,38 +449,171 @@ document.addEventListener("DOMContentLoaded", () => {
       segmentValues.textContent = `Afectada: ${area.toFixed(2)} % · Sin afectación: ${(100 - area).toFixed(2)} %`;
       segmentProgress.value = area;
     }
-    segmentStatus.textContent = valida ? `Modelo U-Net · ${seg.version_modelo}`
-      : historica ? `Registro U-Net anterior · ${seg.version_modelo || "versión sin registrar"}. ${seg.area_afectada == null ? "" : `Afectación registrada con el método anterior: ${seg.area_afectada} %. `}La máscara binaria validada no está disponible.`
-      : seg?.aproximada ? "Registro anterior por color. La segmentación U-Net no está disponible para esta imagen."
-      : modelStatus?.modelo_disponible ? `Sin segmentación válida para esta imagen. ${modelStatus.alcance || "U-Net disponible para los cultivos validados."}`
+    const descripcionModelo = valida ? `Modelo U-Net · ${seg.version_modelo}` : "";
+    segmentStatus.textContent = valida ? descripcionModelo
+      : historica ? `Registro U-Net anterior · ${seg.version_modelo || "versión sin registrar"}. La máscara binaria no está disponible.`
+      : seg?.aproximada ? "Realce orientativo por color: marca manchas amarillas o marrones cercanas a tejido verde."
+      : motivos[record.motivo_segmentacion] ? motivos[record.motivo_segmentacion]
+      : record.estado === "Resultado no concluyente" || record.planta === "Planta no reconocida"
+      ? "La segmentación requiere identificar la planta y obtener un diagnóstico concluyente."
+      : modelStatus?.modelo_disponible ? `El diagnóstico quedó fuera del dominio validado o U-Net no pudo medir tejido en la foto. ${modelStatus.alcance || ""}`
       : "Segmentación U-Net no disponible. Se necesitan pesos entrenados y validados con máscaras de tejido y lesión.";
     segmentControls.classList.add("hidden");
+    viewButtons.forEach((button) => { button.disabled = true; });
     showSegmentView("original");
-    const assets = [];
-    if (record.tiene_imagen) assets.push(["original", "imagen"]);
-    if ((valida || historica) && record.tiene_mascara) assets.push(["overlay", "mascara"]);
-    if (valida) assets.push(["mask", "mascara-binaria"]);
-    await Promise.all(assets.map(async ([name, type]) => {
+    async function cargar(name, type) {
+      const key = name + "-" + record.id;
+      let url;
+      async function verificar(blob) {
+        if (!blob || !["image/png", "image/jpeg"].includes(blob.type)) throw new Error("Formato inválido");
+        url = URL.createObjectURL(blob);
+        const test = new Image();
+        test.src = url;
+        try {
+          await test.decode();
+        } catch (error) {
+          URL.revokeObjectURL(url);
+          url = null;
+          throw error;
+        }
+      }
       try {
-        const url = await FitoscanAPI.obtenerImagenDiagnostico(record.id, type);
+        const cached = await memoria.archivo(key);
+        if (cached) {
+          try {
+            await verificar(cached);
+          } catch {
+            await memoria.borrarArchivo(key);
+          }
+        }
+        if (!url) {
+          try {
+            const blob = await FitoscanAPI.obtenerImagenDiagnostico(record.id, type, true);
+            if (version !== assetVersion) return;
+            await verificar(blob);
+            if (version !== assetVersion) { URL.revokeObjectURL(url); return; }
+            const saved = await memoria.guardarArchivo(key, blob);
+            if (name === "original" && saved && version === assetVersion && preferencias.seleccion) {
+              memoria.actualizar({ seleccion: false });
+              memoria.borrarArchivo("seleccion");
+            }
+          } catch (error) {
+            const draft = name === "original" && preferencias.seleccion ? await memoria.archivo("seleccion") : null;
+            if (!draft) throw error;
+            await verificar(draft);
+          }
+        }
         if (version === assetVersion) segmentUrls[name] = url;
         else URL.revokeObjectURL(url);
       } catch {
-        // Se conserva el resultado aunque no se pueda abrir uno de sus archivos.
+        if (url) URL.revokeObjectURL(url);
       }
-    }));
+    }
+    await Promise.all([
+      record.tiene_imagen && cargar("original", "imagen"),
+      Boolean(seg && record.tiene_mascara) && cargar("overlay", "mascara"),
+    ]);
     if (version !== assetVersion) return;
-    if (assets.some(([name]) => !segmentUrls[name])) segmentStatus.textContent += " Hay archivos guardados que no pudieron abrirse.";
-    const overlayAvailable = Boolean(segmentUrls.overlay || (segmentUrls.original && segmentUrls.mask));
+    if (valida && area === 0) segmentStatus.textContent = descripcionModelo + " · Sin lesión detectada.";
+    if (record.tiene_imagen && !segmentUrls.original) segmentStatus.textContent += " La fotografía original no está disponible.";
+    const overlayAvailable = Boolean(segmentUrls.overlay);
     for (const button of viewButtons) {
       button.disabled = button.dataset.view === "overlay" ? !overlayAvailable : !segmentUrls[button.dataset.view];
     }
     segmentControls.classList.toggle("hidden", !Object.keys(segmentUrls).length);
-    showSegmentView(overlayAvailable ? "overlay" : segmentUrls.original ? "original" : "mask");
+    const previa = viewButtons.find((button) => button.dataset.view === preferencias.vista && !button.disabled);
+    let vista = previa?.dataset.view || (overlayAvailable ? "overlay" : "original");
+    showSegmentView(vista);
+    if (valida) {
+      await cargar("mask", "mascara-binaria");
+      if (version !== assetVersion) return;
+      for (const button of viewButtons) {
+        if (button.dataset.view === "mask") button.disabled = !segmentUrls.mask;
+        if (button.dataset.view === "overlay") button.disabled = !(segmentUrls.overlay || (segmentUrls.original && segmentUrls.mask));
+      }
+      if (segmentUrls.mask) segmentControls.classList.remove("hidden");
+      const activa = viewButtons.find((button) => button.getAttribute("aria-pressed") === "true")?.dataset.view;
+      if (activa === vista && preferencias.vista === "mask" && segmentUrls.mask) vista = "mask";
+      else vista = activa || vista;
+      if (!segmentUrls[vista] && vista === "original" && segmentUrls.mask) vista = "mask";
+      showSegmentView(vista, vista === activa);
+    }
+    if (record.tiene_mascara && !(segmentUrls.overlay || (segmentUrls.original && segmentUrls.mask))) {
+      segmentStatus.textContent += " El archivo de realce no está disponible.";
+    }
+    if (preferencias.scroll) {
+      if (!segmentImage.complete) await segmentImage.decode().catch(() => {});
+      if (version === assetVersion) window.scrollTo(0, preferencias.scroll);
+    }
   }
 
-  function renderResultado(r) {
+  function renderRecomendaciones(recomendaciones, noConcluyente) {
+    const container = byId("result-recomendaciones");
+    container.replaceChildren();
+    const groups = [
+      { nombre: "Tratamiento", icon: "treatment", criterio: /^(tratamiento|aplica|trata|pulveriza|control quimico|retira)\b/ },
+      { nombre: "Prevención", icon: "shield", criterio: /^(prevencion|previene|desinfecta|evita|reduce el riesgo|rota|separa)\b/ },
+      { nombre: "Cuidados del cultivo", icon: "sprout", criterio: /^(cuidados?|riega|mant[eé]n|ajusta el riego|nivel de humedad|mejora la ventilacion)\b/ },
+      { nombre: "Próximas acciones", icon: "actions", criterio: /^/ },
+    ];
+    const items = new Map();
+    for (const text of recomendaciones || []) {
+      const contenido = text.trim().replace(/^(?:[•*-]|\d+\.)\s+/, "");
+      const normalized = contenido.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+      if (!normalized) continue;
+      // En diagnósticos no concluyentes solo se muestran instrucciones de observación,
+      // registro, mejor captura o consulta profesional que ya vienen del diagnóstico.
+      if (noConcluyente && (!/^(observa|revisa|registra|toma|enfoca|consulta|procura|fotografia)\b/.test(normalized)
+          || /\b(aplica|aplicar|pulveriza|mezcla|producto|dosis|fungicida|pesticida|insecticida|herbicida|bactericida|quimico)\b/.test(normalized))) continue;
+      const group = groups.find(({ criterio }) => criterio.test(normalized));
+      const entrada = contenido.replace(/^(?:Tratamiento|Prevenci[oó]n|Cuidados(?: del cultivo)?|Pr[oó]ximas acciones)\s*:\s*/i, "");
+      if (!entrada) continue;
+      if (!items.has(group)) items.set(group, []);
+      items.get(group).push(entrada);
+    }
+    for (const group of groups) {
+      if (!items.has(group)) continue;
+      const card = document.createElement("section");
+      card.className = "recommendation-card";
+      const title = document.createElement("h4");
+      title.innerHTML = `<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="assets/fitoscan-icons.svg#${group.icon}"></use></svg>`;
+      title.append(group.nombre);
+      const list = document.createElement("ul");
+      for (const text of items.get(group)) {
+        const item = document.createElement("li");
+        item.textContent = text;
+        list.append(item);
+      }
+      card.append(title, list);
+      container.append(card);
+    }
+    if (!items.size) {
+      const empty = document.createElement("p");
+      empty.className = "text-muted";
+      empty.textContent = noConcluyente ? "No hay indicaciones específicas para este resultado no concluyente."
+        : "Este diagnóstico no incluye recomendaciones guardadas.";
+      container.append(empty);
+    }
+  }
+
+  function renderResultado(r, desdeTrabajo = false) {
+    const previo = memoria.leer();
+    const preferencias = previo.id === r.id ? previo : { seleccion: desdeTrabajo && previo.seleccion };
+    if (previo.id && previo.id !== r.id) {
+      for (const key of ["original", "overlay", "mask"]) memoria.borrarArchivo(key + "-" + previo.id);
+      memoria.borrarArchivo("seleccion");
+    }
+    if (!desdeTrabajo && previo.id !== r.id && previo.seleccion) memoria.borrarArchivo("seleccion");
+    memoria.actualizar({ id: r.id, solicitud: null, vista: preferencias.vista || null,
+      scroll: preferencias.scroll || 0, opacidad: preferencias.opacidad || null, seleccion: Boolean(preferencias.seleccion),
+      motivo: r.motivo_segmentacion || preferencias.motivo || null });
+    r.motivo_segmentacion ||= preferencias.motivo;
     const date = document.getElementById("result-date");
+    diagnosed = r;
+    byId("result-error").style.display = "none";
+    startFollowupBtn.disabled = false;
+    opacity.value = preferencias.opacidad ?? opacity.defaultValue;
+    segmentTint.parentElement.style.opacity = Number(opacity.value) / 100;
     const utcDate = r.fecha && (/(Z|[+-]\d\d:\d\d)$/.test(r.fecha) ? r.fecha : r.fecha + "Z");
     date.textContent = utcDate ? new Date(utcDate).toLocaleString("es-PE") : "";
     document.getElementById("ask-flora-btn").href = r.id
@@ -429,6 +647,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const [label, cls] = gravedadMap[String(r.gravedad).toLowerCase()] || ["No determinada", "badge-medium"];
     gravedadEl.textContent = label;
     gravedadEl.className = `badge ${cls}`;
+    byId("result-severity").classList.toggle("hidden", noConcluyente || label === "No determinada" || label === "Ninguna");
 
     const avisos = document.getElementById("result-advertencias");
     avisos.innerHTML = "";
@@ -437,19 +656,14 @@ document.addEventListener("DOMContentLoaded", () => {
       li.textContent = `⚠️ ${t}`;
       avisos.appendChild(li);
     });
-    const list = document.getElementById("result-recomendaciones");
-    list.innerHTML = "";
-    r.recomendaciones.forEach((rec) => {
-      const li = document.createElement("li");
-      li.textContent = rec;
-      list.appendChild(li);
-    });
+    renderRecomendaciones(r.recomendaciones, noConcluyente);
 
-    resultPanel.classList.add("show");
-    renderSegmentacion(r);
+    showStage("result");
+    byId("result-title").focus();
+    renderSegmentacion(r, preferencias);
     startFollowupBtn.classList.toggle("hidden", !(r.referencia_seguimiento || r.seguimiento_id || r.tiene_imagen));
-    startFollowupBtn.textContent = r.seguimiento_archivado ? "Ver cultivo archivado"
-      : r.seguimiento_id ? "Continuar seguimiento" : "Iniciar seguimiento";
+    cambiarEtiqueta(startFollowupBtn, r.seguimiento_archivado ? "Ver cultivo archivado"
+      : r.seguimiento_id ? "Continuar seguimiento" : "Iniciar seguimiento");
     const fuente = document.getElementById("result-fuente");
     fuente.classList.toggle("hidden", !r.fuente_diagnostico);
     fuente.textContent = r.fuente_diagnostico === "gemini_vision"
@@ -458,58 +672,85 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   startFollowupBtn.addEventListener("click", async () => {
-    if (!diagnosed || pendingPhoto || analyzing) return;
-    if (diagnosed.seguimiento_id) {
-      location.href = diagnosed.seguimiento_archivado
-        ? "seguimiento.html?archivado=" + encodeURIComponent(diagnosed.seguimiento_id)
-        : "seguimiento.html?id=" + encodeURIComponent(diagnosed.seguimiento_id);
+    if (!diagnosed || startFollowupBtn.disabled) return;
+    const record = diagnosed;
+    if (record.seguimiento_id) {
+      location.href = record.seguimiento_archivado
+        ? "seguimiento.html?archivado=" + encodeURIComponent(record.seguimiento_id)
+        : "seguimiento.html?id=" + encodeURIComponent(record.seguimiento_id);
       return;
     }
     const form = new FormData();
-    form.append("diagnostico_id", diagnosed.id);
-    analyzing = true;
-    analyzeBtn.disabled = true;
+    form.append("diagnostico_id", record.id);
     startFollowupBtn.disabled = true;
-    status.textContent = "Creando seguimiento…";
+    cambiarEtiqueta(startFollowupBtn, "Creando seguimiento…");
     try {
       const data = await FitoscanAPI.iniciarSeguimiento(form);
-      location.href = "seguimiento.html?id=" + encodeURIComponent(data.id_seguimiento);
+      if (diagnosed === record) location.href = "seguimiento.html?id=" + encodeURIComponent(data.id_seguimiento);
     } catch (error) {
-      fitoscanShow(errorBox, error.message);
+      if (diagnosed === record && !error.navigationChanged) fitoscanShow(byId("result-error"), error.message);
     } finally {
-      analyzing = false;
-      analyzeBtn.disabled = false;
-      startFollowupBtn.disabled = false;
-      status.textContent = "";
+      if (diagnosed === record) {
+        startFollowupBtn.disabled = false;
+        cambiarEtiqueta(startFollowupBtn, "Iniciar seguimiento");
+      }
     }
   });
 
-  const requestedId = new URLSearchParams(location.search).get("id");
-  resetBtn.addEventListener("click", () => {
-    resetSegmentAssets();
-    if (new URLSearchParams(location.search).has("id")) history.replaceState(null, "", "diagnostico.html");
-  });
-  window.addEventListener("pagehide", (event) => { if (!event.persisted) resetSegmentAssets(); });
-
   async function recoverDiagnosis(id) {
+    const controller = beginRequest("Abriendo diagnóstico", "Recuperando el resultado guardado.");
+    byId("abort-diagnosis-btn").textContent = "Cerrar resultado guardado";
     try {
-      const record = await FitoscanAPI.obtenerDiagnostico(id);
-      if (selectedFile || diagnosed || !location.search) return;
-      diagnosed = record;
+      const record = await FitoscanAPI.obtenerDiagnostico(id, controller.signal);
+      if (request !== controller) return;
+      request = null;
       renderResultado(record);
-      resetBtn.classList.remove("hidden");
-      const notice = (message) => {
-        const item = document.createElement("li");
-        item.textContent = message;
-        document.getElementById("result-advertencias").append(item);
-      };
-      if (!record.tiene_imagen) notice("La fotografía original no está disponible en este registro.");
-      if (!record.explicacion) notice("El registro no incluye hallazgos visuales guardados.");
-      if (!record.recomendaciones.length) notice("El registro no incluye recomendaciones guardadas.");
-      if (diagnosed === record) resultPanel.scrollIntoView({ block: "start" });
     } catch (error) {
+      if (request !== controller) return;
+      request = null;
+      if (error.status === 404) resetDiagnosis();
+      else {
+        showStage("initial");
+        byId("reconnect-diagnosis-btn").textContent = "Volver a cargar el diagnóstico";
+        byId("reconnect-diagnosis-btn").classList.remove("hidden");
+      }
       if (!error.navigationChanged) fitoscanShow(errorBox, error.message);
     }
   }
-  if (requestedId) recoverDiagnosis(requestedId);
+
+  window.addEventListener("pagehide", (event) => {
+    if (stage === "result") memoria.actualizar({ scroll: window.scrollY });
+    request?.abort();
+    stopCamera();
+    imageVersion++;
+    if (!event.persisted) {
+      clearSelection();
+      resetSegmentAssets();
+    } else if (["camera", "processing"].includes(stage)) {
+      request = null;
+      showStage(selectedFile ? "selected" : "initial");
+    }
+  });
+
+  async function restaurar() {
+    const id = new URLSearchParams(location.search).get("id") || memoria.leer().id;
+    if (id) return recoverDiagnosis(id);
+    const temporal = memoria.leer();
+    if (!temporal.seleccion && !temporal.solicitud) return;
+    const foto = await memoria.archivo("seleccion");
+    if (request || stage !== "initial" || selectedFile) return;
+    if (foto) {
+      selectedFile = foto instanceof File ? foto : new File([foto], "foto.jpg", { type: foto.type });
+      previewUrl = URL.createObjectURL(foto);
+      previewImage.src = previewUrl;
+      showStage("selected");
+    }
+    if (temporal.solicitud) {
+      solicitud = temporal.solicitud;
+      procesar(solicitud, selectedFile, true);
+    }
+  }
+
+  window.addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
+  restaurar();
 });

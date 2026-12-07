@@ -51,15 +51,20 @@ def preprocesar_para_cnn(imagen_bgr: np.ndarray, size: int | None = None) -> np.
     return np.expand_dims(imagen_a_rgb_redimensionada(imagen_bgr, size), axis=0)
 
 
+def colores_foliares(imagen_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    hsv = cv2.cvtColor(imagen_bgr, cv2.COLOR_BGR2HSV)
+    verde = cv2.inRange(hsv, (35, 40, 40), (95, 255, 255))
+    anomalo = cv2.inRange(hsv, (8, 60, 40), (34, 255, 255))
+    return verde, anomalo
+
+
 def detectar_area_foliar(imagen_bgr: np.ndarray) -> float:
     """
     Estima el % de tejido foliar visible con coloración anómala (amarillo/marrón/necrótico)
     respecto al tejido vegetal visible (verde + anómalo). Ignora el fondo (suelo, cielo, macetas)
     en la medida de lo posible. Es una ESTIMACIÓN para apoyar la gravedad, no un diagnóstico.
     """
-    hsv = cv2.cvtColor(imagen_bgr, cv2.COLOR_BGR2HSV)
-    verde = cv2.inRange(hsv, np.array([35, 40, 40]), np.array([95, 255, 255]))
-    anomalo = cv2.inRange(hsv, np.array([8, 60, 40]), np.array([34, 255, 255]))
+    verde, anomalo = colores_foliares(imagen_bgr)
     n_verde = cv2.countNonZero(verde)
     n_anomalo = cv2.countNonZero(anomalo)
     total = n_verde + n_anomalo

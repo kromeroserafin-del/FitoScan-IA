@@ -3,22 +3,27 @@ Endpoint de diagnóstico por imagen. Flujo:
 imagen subida -> modelo de planta + modelo de enfermedad (CNN) -> validación de confianza
 -> gravedad -> explicación/recomendaciones (Flora sobre el resultado del CNN) -> historial.
 """
+import asyncio
 import logging
+from contextlib import suppress
 from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
+from time import time
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import case
+from sqlalchemy import and_, case, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.config import settings
 from app.core.security import create_access_token
-from app.db.database import get_db
+from app.db.database import SessionLocal, get_db
 from app.api.routes import seguimiento
-from app.models.diagnosis import Diagnostico
+from app.models.diagnosis import Diagnostico, TrabajoDiagnostico
 from app.models.seguimiento import RegistroSeguimiento, SeguimientoCultivo
 from app.models.user import Usuario
 from app.schemas.diagnosis import DiagnosticoOut, EstadoModeloOut
@@ -33,6 +38,10 @@ router = APIRouter(prefix="/diagnostico", tags=["Diagnóstico"])
 
 FORMATOS_PERMITIDOS = {"image/jpeg", "image/png", "image/jpg"}
 TAMANO_MAXIMO_BYTES = 10 * 1024 * 1024
+TIEMPO_TRABAJO = 300
+RETENCION_TRABAJO = 7 * 86400
+VIGENCIA_TRABAJO = 40
+_trabajo_activo = asyncio.Lock()
 
 
 @router.get("/estado", response_model=EstadoModeloOut)
@@ -48,33 +57,39 @@ def estado_modelo(usuario: Usuario = Depends(get_current_user)):
     return EstadoModeloOut(**estado)
 
 
-@router.post("/analizar", response_model=DiagnosticoOut)
-async def analizar_imagen(
-    imagen: UploadFile = File(...),
-    db: Session = Depends(get_db),
-    usuario: Usuario = Depends(get_current_user),
-):
+async def _leer_foto(imagen: UploadFile) -> bytes:
     if imagen.content_type not in FORMATOS_PERMITIDOS:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Formato de imagen no soportado")
 
     contenido = await imagen.read(TAMANO_MAXIMO_BYTES + 1)
     if len(contenido) > TAMANO_MAXIMO_BYTES:
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="La imagen supera los 10 MB")
+    return contenido
 
+
+async def _analizar_foto(contenido: bytes, tipo: str) -> dict:
     try:
-        resultado = await diagnosticar(contenido, "image/png" if imagen.content_type == "image/png" else "image/jpeg")
+        return await diagnosticar(contenido, "image/png" if tipo == "image/png" else "image/jpeg")
     except ValueError as err:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(err))
     except DiagnosticoNoDisponible as err:
         logger.error("Diagnóstico no disponible: %s", err.detalle_tecnico)
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(err))
 
-    diagnostico = guardar_diagnostico(db, usuario.id, resultado)
+
+def _guardar_resultado(db: Session, usuario_id: int, resultado: dict, contenido: bytes, tipo: str,
+                       trabajo: TrabajoDiagnostico | None = None) -> Diagnostico:
+    diagnostico = guardar_diagnostico(db, usuario_id, resultado)
     imagen_guardada = mascara_guardada = binaria_guardada = None
     try:
-        diagnostico.archivo_imagen, imagen_guardada = seguimiento._guardar_archivo(usuario.id, contenido, imagen.content_type)
-        diagnostico.archivo_mascara, mascara_guardada = seguimiento._guardar_mascara(usuario.id, resultado)
-        diagnostico.archivo_mascara_binaria, binaria_guardada = seguimiento._guardar_mascara(usuario.id, resultado, "mascara_png")
+        diagnostico.archivo_imagen, imagen_guardada = seguimiento._guardar_archivo(usuario_id, contenido, tipo)
+        diagnostico.archivo_mascara, mascara_guardada = seguimiento._guardar_mascara(usuario_id, resultado)
+        diagnostico.archivo_mascara_binaria, binaria_guardada = seguimiento._guardar_mascara(usuario_id, resultado, "mascara_png")
+        if trabajo is not None:
+            trabajo.estado = "completado"
+            trabajo.diagnostico_id = diagnostico.id
+            trabajo.motivo_segmentacion = resultado.get("motivo_segmentacion")
+            trabajo.vence_en = time() + RETENCION_TRABAJO
         db.commit()
     except Exception:
         db.rollback()
@@ -83,8 +98,20 @@ async def analizar_imagen(
                 ruta.unlink(missing_ok=True)
         raise
     db.refresh(diagnostico)
+    return diagnostico
 
+
+@router.post("/analizar", response_model=DiagnosticoOut)
+async def analizar_imagen(
+    imagen: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_current_user),
+):
+    contenido = await _leer_foto(imagen)
+    resultado = await _analizar_foto(contenido, imagen.content_type)
+    diagnostico = _guardar_resultado(db, usuario.id, resultado, contenido, imagen.content_type)
     salida = a_salida(diagnostico, resultado["advertencias"], resultado["area_afectada"], resultado.get("segmentacion"))
+    salida.motivo_segmentacion = resultado.get("motivo_segmentacion")
     salida.referencia_seguimiento = create_access_token({
         "uso": "iniciar_seguimiento",
         "usuario": usuario.id,
@@ -93,6 +120,97 @@ async def analizar_imagen(
         "tipo_imagen": imagen.content_type,
     }, timedelta(hours=2))
     return salida
+
+
+def _estado_trabajo(trabajo: TrabajoDiagnostico, usuario_id: int) -> dict:
+    if trabajo is None or trabajo.usuario_id != usuario_id:
+        raise HTTPException(status_code=404, detail="Solicitud de diagnóstico no encontrada.")
+    if trabajo.estado == "procesando" and trabajo.vence_en <= time():
+        return {"estado": "interrumpido", "error": "El análisis se interrumpió. Puedes reintentarlo con la misma foto."}
+    return {"estado": trabajo.estado, "diagnostico_id": trabajo.diagnostico_id,
+            "error": trabajo.error, "motivo_segmentacion": trabajo.motivo_segmentacion}
+
+
+async def _ejecutar_trabajo(clave: str, contenido: bytes, tipo: str) -> None:
+    async def renovar_vigencia() -> None:
+        while True:
+            await asyncio.sleep(10)
+            try:
+                with SessionLocal.begin() as db:
+                    trabajo = db.get(TrabajoDiagnostico, clave)
+                    if trabajo.estado != "procesando" or trabajo.vence_en <= time():
+                        return
+                    trabajo.vence_en = time() + VIGENCIA_TRABAJO
+            except Exception:
+                logger.exception("No se pudo renovar la vigencia del trabajo %s", clave)
+
+    vigencia = asyncio.create_task(renovar_vigencia())
+    try:
+        try:
+            resultado = await asyncio.wait_for(_analizar_foto(contenido, tipo), TIEMPO_TRABAJO)
+            with SessionLocal() as db:
+                trabajo = db.get(TrabajoDiagnostico, clave)
+                if trabajo.vence_en > time():
+                    _guardar_resultado(db, trabajo.usuario_id, resultado, contenido, tipo, trabajo)
+            return
+        except HTTPException as exc:
+            mensaje = exc.detail
+        except TimeoutError:
+            mensaje = "El análisis agotó el tiempo disponible. Puedes reintentarlo."
+        except Exception:
+            logger.exception("Error en el trabajo de diagnóstico %s", clave)
+            mensaje = "No se pudo completar el diagnóstico. Puedes reintentarlo."
+        with SessionLocal.begin() as db:
+            trabajo = db.get(TrabajoDiagnostico, clave)
+            trabajo.estado = "interrumpido"
+            trabajo.error = mensaje
+            trabajo.vence_en = time() + RETENCION_TRABAJO
+    finally:
+        vigencia.cancel()
+        with suppress(asyncio.CancelledError):
+            await vigencia
+        _trabajo_activo.release()
+
+
+@router.put("/trabajos/{solicitud}", status_code=202)
+async def iniciar_trabajo(
+    solicitud: UUID, background_tasks: BackgroundTasks, imagen: UploadFile = File(...),
+    db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user),
+):
+    clave = str(solicitud)
+    anterior = db.get(TrabajoDiagnostico, clave)
+    if anterior is not None:
+        return _estado_trabajo(anterior, usuario.id)
+    if _trabajo_activo.locked():
+        raise HTTPException(status_code=503, detail="Hay un análisis en curso. Inténtalo nuevamente en unos momentos.")
+    await _trabajo_activo.acquire()
+    programado = False
+    try:
+        contenido = await _leer_foto(imagen)
+        momento = time()
+        db.query(TrabajoDiagnostico).filter(or_(
+            and_(TrabajoDiagnostico.estado != "procesando", TrabajoDiagnostico.vence_en < momento),
+            TrabajoDiagnostico.vence_en < momento - RETENCION_TRABAJO,
+        )).delete()
+        trabajo = TrabajoDiagnostico(id=clave, usuario_id=usuario.id, estado="procesando",
+                                      vence_en=time() + VIGENCIA_TRABAJO)
+        db.add(trabajo)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            return _estado_trabajo(db.get(TrabajoDiagnostico, clave), usuario.id)
+        background_tasks.add_task(_ejecutar_trabajo, clave, contenido, imagen.content_type)
+        programado = True
+        return _estado_trabajo(trabajo, usuario.id)
+    finally:
+        if not programado:
+            _trabajo_activo.release()
+
+
+@router.get("/trabajos/{solicitud}")
+def consultar_trabajo(solicitud: UUID, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
+    return _estado_trabajo(db.get(TrabajoDiagnostico, str(solicitud)), usuario.id)
 
 
 def _recuperar(db: Session, usuario_id: int, diagnostico_id: int):

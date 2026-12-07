@@ -26,11 +26,25 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const currentUserId = fitoscanCurrentUser().id || 0;
   const params = new URLSearchParams(location.search);
+  const memoria = FitoscanSesion.modulo("flora");
+  const anterior = memoria.leer();
   const positiveId = (key) => /^[1-9]\d*$/.test(params.get(key) || "") ? Number(params.get(key)) : null;
-  const diagnosticId = positiveId("diagnostico");
-  const cropId = positiveId("cultivo");
-  let conversationId = params.get("conversacion");
-  let conversationReady = !conversationId;
+  const enlace = ["conversacion", "diagnostico", "cultivo"].some((key) => params.has(key));
+  const diagnosticId = enlace ? positiveId("diagnostico") : anterior.diagnosticId ?? null;
+  const cropId = enlace ? positiveId("cultivo") : anterior.cropId ?? null;
+  let conversationId = params.get("conversacion") || (!enlace ? anterior.conversationId : null) || null;
+  const mismoContexto = conversationId
+    ? conversationId === anterior.conversationId
+    : !anterior.conversationId && diagnosticId === (anterior.diagnosticId ?? null) && cropId === (anterior.cropId ?? null);
+  let pendiente = mismoContexto ? anterior.pendiente : null;
+  let conversationReady = !conversationId && !pendiente;
+  let turnos = 0;
+  let saliendo = false;
+  input.value = mismoContexto ? anterior.borrador || "" : "";
+  function guardarActividad() {
+    memoria.actualizar({ conversationId, diagnosticId, cropId, pendiente, borrador: input.value });
+  }
+  guardarActividad();
   const conversationTitle = document.getElementById("chat-conversation-title");
   const AUTO_VOICE_KEY = `fitoscan_chat_voice_auto_${currentUserId}`;
   let inputPauseTimer = 0;
@@ -42,7 +56,8 @@ document.addEventListener("DOMContentLoaded", () => {
     ttsStopBtn.disabled = true;
     ttsStatus.textContent = "Este navegador no admite lectura en voz alta.";
   }
-  if (conversationId) loadConversation();
+  if (pendiente) recuperarRespuesta();
+  else if (conversationId) loadConversation();
   else {
     renderMessage({
       role: "bot",
@@ -61,18 +76,69 @@ document.addEventListener("DOMContentLoaded", () => {
       conversationTitle.textContent = saved.titulo;
       if (saved.diagnostico_id) conversationTitle.textContent += " · Diagnóstico #" + saved.diagnostico_id;
       if (!saved.contexto) conversationTitle.textContent += " · El contexto original no está disponible. Se recuperaron los mensajes guardados.";
-      for (const turn of saved.mensajes) {
-        agregarMensaje("user", turn.mensaje);
-        agregarMensaje("bot", turn.respuesta);
-      }
-      ultimaRespuestaTexto = textoParaVoz(saved.mensajes.at(-1)?.respuesta || "");
-      ttsPlayBtn.disabled = !ultimaRespuestaTexto;
-      conversationReady = true;
-      sendBtn.disabled = false;
+      pintarConversacion(saved);
     } catch (error) {
       conversationTitle.textContent = error.message;
     }
   }
+
+  function pintarConversacion(saved) {
+    messagesEl.replaceChildren();
+    for (const turn of saved.mensajes) {
+      agregarMensaje("user", turn.mensaje);
+      agregarMensaje("bot", turn.respuesta);
+    }
+    turnos = saved.mensajes.length;
+    ultimaRespuestaTexto = textoParaVoz(saved.mensajes.at(-1)?.respuesta || "");
+    ttsPlayBtn.disabled = !ultimaRespuestaTexto;
+    conversationReady = true;
+    sendBtn.disabled = false;
+  }
+
+  async function recuperarRespuesta() {
+    sendBtn.disabled = true;
+    const envio = pendiente;
+    const limite = envio.inicio + 120000;
+    do {
+      try {
+        const saved = await FitoscanAPI.obtenerConversacion(envio.id);
+        if (saliendo) return;
+        if (saved.mensajes.length > envio.turnos) {
+          conversationId = envio.id;
+          pendiente = null;
+          conversationTitle.textContent = saved.titulo;
+          pintarConversacion(saved);
+          history.replaceState(null, "", "chatbot.html?conversacion=" + encodeURIComponent(conversationId));
+          guardarActividad();
+          return;
+        }
+      } catch (error) {
+        if (saliendo || error.navigationChanged || error.sessionExpired) return;
+      }
+      conversationTitle.textContent = "Esperando la respuesta guardada…";
+      if (Date.now() >= limite) break;
+      await new Promise((resolve) => setTimeout(resolve, 3500));
+    } while (!saliendo);
+    if (saliendo) return;
+    input.value ||= envio.texto;
+    pendiente = null;
+    guardarActividad();
+    if (conversationId) await loadConversation();
+    else {
+      sendBtn.disabled = false;
+      conversationReady = true;
+    }
+    agregarMensaje("bot-error", "La respuesta aún no está disponible. Tu pregunta quedó en el borrador.");
+  }
+
+  document.querySelector(".chat-conversation-link").addEventListener("click", (event) => {
+    if ((input.value.trim() || pendiente) && !window.confirm("¿Iniciar una nueva conversación y descartar el borrador?")) {
+      event.preventDefault();
+      return;
+    }
+    saliendo = true;
+    memoria.limpiar();
+  });
 
   // Comprueba al abrir la página si el servidor está encendido y si la IA está configurada.
   async function verificarEstadoAsistente() {
@@ -94,6 +160,7 @@ document.addEventListener("DOMContentLoaded", () => {
   sendBtn.addEventListener("click", () => enviarMensaje(input.value));
   input.addEventListener("focus", () => FitoscanAvatar.readingInput());
   input.addEventListener("input", () => {
+    guardarActividad();
     window.clearTimeout(inputPauseTimer);
     FitoscanAvatar.readingInput();
     if (input.value.trim()) {
@@ -272,6 +339,8 @@ document.addEventListener("DOMContentLoaded", () => {
     ultimaRespuestaTexto = "";
     ttsPlayBtn.disabled = true;
     input.value = "";
+    pendiente = { id: conversationId || FitoscanSesion.uuid(), turnos, texto, inicio: Date.now() };
+    guardarActividad();
     if (ttsSupported) ttsStatus.textContent = "Esperando la respuesta...";
     FitoscanAvatar.think();
 
@@ -281,7 +350,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const escribiendo = mostrarEscribiendo();
 
     try {
-      const respuesta = await FitoscanAPI.enviarMensajeChat(texto, conversationId, diagnosticId, cropId);
+      const respuesta = await FitoscanAPI.enviarMensajeChat(texto, conversationId, diagnosticId, cropId,
+        conversationId ? null : pendiente.id);
+      if (saliendo) return;
       if (!respuesta || !respuesta.respuesta) throw new Error("Respuesta vacía del servidor");
       respuestaTexto = respuesta.respuesta;
       if (!respuesta.error && !conversationId) {
@@ -289,8 +360,11 @@ document.addEventListener("DOMContentLoaded", () => {
         window.history.replaceState(null, "", "chatbot.html?conversacion=" + encodeURIComponent(conversationId));
         if (!conversationTitle.textContent) conversationTitle.textContent = texto.slice(0, 90);
       }
-      esError = !!respuesta.error; // aviso del servidor (IA sin clave, sin internet, límite, etc.)
+      esError = !!respuesta.error;
+      if (!esError) turnos++;
+      else input.value ||= texto;
     } catch (err) {
+      if (saliendo || err.navigationChanged) return;
       // El error técnico ya se registró en consola dentro de FitoscanAPI (fetch/HTTP/JSON/auth).
       console.error("[Chatbot] No se pudo obtener respuesta de la IA:", err);
       respuestaTexto = err?.sinServidor ? MENSAJE_SIN_SERVIDOR
@@ -299,8 +373,12 @@ document.addEventListener("DOMContentLoaded", () => {
       esError = true;
     } finally {
       escribiendo.remove();
-      sendBtn.disabled = false;
-      input.focus();
+      if (!saliendo) {
+        pendiente = null;
+        guardarActividad();
+        sendBtn.disabled = false;
+        input.focus();
+      }
     }
 
     agregarMensaje(esError ? "bot-error" : "bot", respuestaTexto);
@@ -326,6 +404,14 @@ document.addEventListener("DOMContentLoaded", () => {
     const mensaje = { role, texto };
     renderMessage(mensaje);
   }
+
+  window.addEventListener("pagehide", () => {
+    if (!saliendo) guardarActividad();
+    saliendo = true;
+    reconocimiento?.abort();
+    detenerVoz();
+  });
+  window.addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
 
   function renderMessage(mensaje) {
     const bubble = document.createElement("div");

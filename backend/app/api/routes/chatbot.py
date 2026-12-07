@@ -93,13 +93,17 @@ async def enviar_mensaje(
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(get_current_user),
 ):
-    conversation_id = datos.conversation_id or str(uuid.uuid4())
+    conversation_id = datos.conversation_id or str(datos.nueva_conversacion_id or uuid.uuid4())
     mensaje = (datos.mensaje or "").strip()
     if not mensaje:
         return MensajeChatResponse(respuesta="Escribe tu consulta, por favor.", conversation_id=conversation_id, error=True)
 
     turnos = turnos_conversacion(db, usuario.id, conversation_id)
     ultimo = turnos[-1] if turnos else None
+    if datos.nueva_conversacion_id and not datos.conversation_id and ultimo:
+        if turnos[0].mensaje_usuario != mensaje:
+            raise HTTPException(status_code=409, detail="Esta conversación ya fue iniciada.")
+        return MensajeChatResponse(respuesta=turnos[0].respuesta_ia, conversation_id=conversation_id)
     if datos.conversation_id is not None and ultimo is None:
         raise HTTPException(status_code=404, detail="Conversación no encontrada.")
     diagnostico_id = ultimo.diagnostico_id if ultimo else datos.diagnostico_id

@@ -1,6 +1,8 @@
 // Flujo de seguimiento independiente: diagnóstico inicial, tratamientos e imágenes sucesivas.
 document.addEventListener("DOMContentLoaded", async () => {
   if (!window.FITOSCAN_AUTHORIZED) return;
+  const memoria = FitoscanSesion.modulo("cultivos");
+  const anterior = memoria.leer();
   const errorBox = document.getElementById("followup-error");
   const initialSection = document.getElementById("initial-section");
   const initialResult = document.getElementById("initial-result");
@@ -55,7 +57,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const archiveList = document.getElementById("crop-archive-list");
   let deleting = null;
   const cropWeather = document.getElementById("crop-weather");
-  const updateMap = window.vincularMapaUbicacion(document.getElementById("location-picker"), cropLat, cropLon);
+  const updateMap = window.vincularMapaUbicacion(document.getElementById("location-picker"), cropLat, cropLon, guardarPerfil);
   const profileInputs = {
     nombre_ficha: document.getElementById("crop-name"),
     variedad: document.getElementById("crop-variety"),
@@ -66,6 +68,34 @@ document.addEventListener("DOMContentLoaded", async () => {
     latitud: cropLat,
     longitud: cropLon,
   };
+  const byId = (id) => document.getElementById(id);
+  const tratamientoIds = [...treatmentForm.querySelectorAll("input, textarea")].map((campo) => campo.id);
+  const borrador = (id = activeTracking?.id_seguimiento) => FitoscanSesion.modulo("cultivo-" + (id ?? "nuevo"));
+  const campos = (ids) => Object.fromEntries(ids.map((id) => [id, byId(id).value]));
+  function aplicar(valores) {
+    for (const [id, value] of Object.entries(valores || {})) {
+      const campo = byId(id);
+      if (campo) campo.value = value;
+    }
+  }
+  function guardarPerfil() {
+    if (activeTracking) borrador().actualizar({ perfil: campos(Object.values(profileInputs).map((input) => input.id)) });
+  }
+  profileForm.addEventListener("input", guardarPerfil);
+  profileForm.addEventListener("change", guardarPerfil);
+  treatmentForm.addEventListener("input", () => borrador().actualizar({ tratamiento: campos(tratamientoIds) }));
+  byId("initial-observations").addEventListener("input", () => borrador(null).actualizar({ observaciones: byId("initial-observations").value }));
+  for (const id of ["followup-observations", "followup-equivalent"]) {
+    byId(id).addEventListener("input", () => borrador().actualizar({
+      observaciones: byId("followup-observations").value, equivalente: byId("followup-equivalent").checked,
+    }));
+  }
+  reveal.addEventListener("input", () => borrador().actualizar({ comparacion: reveal.value }));
+  window.addEventListener("pagehide", () => memoria.actualizar({ scroll: window.scrollY, archivo: archive.open }));
+  window.addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
+  cropSearch.value = anterior.busqueda || "";
+  cropSearch.addEventListener("input", () => memoria.actualizar({ busqueda: cropSearch.value }));
+  existingSelect.addEventListener("change", () => memoria.actualizar({ seleccionado: existingSelect.value }));
 
   function assessCrop(crop) {
     const latest = crop.registros?.at(-1);
@@ -110,6 +140,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   function showProfile(data) {
     for (const [key, input] of Object.entries(profileInputs)) input.value = data[key] ?? "";
+    aplicar(borrador(data.id_seguimiento).leer().perfil);
     const health = assessCrop(data);
     cropHealth.textContent = health.label;
     cropHealth.className = `badge ${health.badge}`;
@@ -151,6 +182,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       const saved = await FitoscanAPI.actualizarSeguimiento(id, payload);
       if (activeTracking?.id_seguimiento !== id) return;
       activeTracking = saved;
+      borrador(id).actualizar({ perfil: null });
       crops.set(id, saved);
       renderCropOptions(String(id));
       showProfile(saved);
@@ -173,6 +205,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       cropLat.value = coords.latitude.toFixed(6);
       cropLon.value = coords.longitude.toFixed(6);
       updateMap();
+      guardarPerfil();
       profileStatus.textContent = "Ubicación seleccionada. Guarda la ficha para conservarla.";
     }, () => {
       if (activeTracking?.id_seguimiento === id) profileStatus.textContent = "No se pudo obtener la ubicación.";
@@ -413,6 +446,18 @@ document.addEventListener("DOMContentLoaded", async () => {
     crops.set(data.id_seguimiento, data);
     renderCropOptions(String(data.id_seguimiento));
     activeTracking = data;
+    memoria.actualizar({ id: data.id_seguimiento, seleccionado: String(data.id_seguimiento), archivado: null });
+    const draft = borrador();
+    const saved = draft.leer();
+    treatmentForm.reset();
+    byId("application-date").value = localDate;
+    aplicar(saved.tratamiento);
+    byId("followup-observations").value = saved.observaciones || "";
+    byId("followup-equivalent").checked = Boolean(saved.equivalente);
+    reveal.value = saved.comparacion || "50";
+    overlay.style.setProperty("--reveal", reveal.value + "%");
+    followupFile = null;
+    clearSelectedImage(followupFileInput, followupPreview, followupUpload, followupChangeButton, followupAnalyzeButton);
     profileStatus.textContent = "";
     showProfile(data);
     showDiagnosis(data);
@@ -420,13 +465,17 @@ document.addEventListener("DOMContentLoaded", async () => {
     renderEvolution(data);
     currentImageUrls.forEach((url) => URL.revokeObjectURL(url));
     currentImageUrls = [];
+    const foto = await draft.archivo("foto");
+    if (activeTracking !== data) return;
+    if (foto && !followupFile) elegirSeguimiento(foto, false);
     await renderTimeline(data);
     await Promise.all([showImages(data), showSegmentedPhotos(data)]);
   }
 
   function clearSelectedImage(input, preview, upload, changeButton, analyzeButton) {
     input.value = "";
-    preview.src = "";
+    if (preview.src.startsWith("blob:")) URL.revokeObjectURL(preview.src);
+    preview.removeAttribute("src");
     preview.classList.add("hidden");
     upload.classList.remove("hidden");
     changeButton.classList.add("hidden");
@@ -455,7 +504,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
     changeButton.addEventListener("click", () => input.click());
 
-    function selectFile(file) {
+    let selectionVersion = 0;
+    async function selectFile(file, guardar = true) {
       closeCropCamera();
       if (!["image/jpeg", "image/png"].includes(file.type)) {
         setError("Formato no soportado. Usa una imagen JPG o PNG.");
@@ -465,16 +515,18 @@ document.addEventListener("DOMContentLoaded", async () => {
         setError("La imagen supera los 10 MB.");
         return;
       }
-      setFile(file);
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        preview.src = event.target.result;
-        preview.classList.remove("hidden");
-        changeButton.classList.remove("hidden");
-        analyzeButton.disabled = false;
-      };
-      reader.readAsDataURL(file);
+      const version = ++selectionVersion;
+      const cultivo = activeTracking?.id_seguimiento;
+      analyzeButton.disabled = true;
+      const persisted = await setFile(file, guardar);
+      if (version !== selectionVersion || cultivo !== activeTracking?.id_seguimiento) return;
+      if (preview.src.startsWith("blob:")) URL.revokeObjectURL(preview.src);
+      preview.src = URL.createObjectURL(file);
+      preview.classList.remove("hidden");
+      changeButton.classList.remove("hidden");
+      analyzeButton.disabled = false;
       clearError();
+      if (persisted === false) setError("La foto está disponible en esta página, pero no se pudo guardar para después.");
     }
 
     const key = input.id.replace(/-file$/, "");
@@ -545,13 +597,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     input.addEventListener("change", () => {
       if (input.files[0]) selectFile(input.files[0]);
     });
+    return selectFile;
   }
 
-  bindImagePicker(initialUpload, initialFileInput, initialPreview, initialChangeButton, initialAnalyzeButton, (file) => {
+  const elegirInicial = bindImagePicker(initialUpload, initialFileInput, initialPreview, initialChangeButton, initialAnalyzeButton, (file, guardar) => {
     initialFile = file;
+    if (guardar) return borrador(null).guardarArchivo("foto", file);
   });
-  bindImagePicker(followupUpload, followupFileInput, followupPreview, followupChangeButton, followupAnalyzeButton, (file) => {
+  const elegirSeguimiento = bindImagePicker(followupUpload, followupFileInput, followupPreview, followupChangeButton, followupAnalyzeButton, (file, guardar) => {
     followupFile = file;
+    if (guardar) return borrador().guardarArchivo("foto", file);
   });
 
   const today = new Date();
@@ -559,9 +614,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   today.setMinutes(today.getMinutes() - today.getTimezoneOffset());
   document.getElementById("application-date").value = localDate;
 
-  document.getElementById("new-followup").addEventListener("click", () => {
+  function nuevoSeguimiento() {
     closeCropCamera();
     activeTracking = null;
+    memoria.actualizar({ id: null, seleccionado: null, archivado: null, scroll: 0 });
+    borrador(null).limpiar();
+    borrador(null).borrarArchivo("foto");
     profile.classList.add("hidden");
     actions.classList.add("hidden");
     existingSelect.value = "";
@@ -586,6 +644,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     clearSelectedImage(initialFileInput, initialPreview, initialUpload, initialChangeButton, initialAnalyzeButton);
     clearSelectedImage(followupFileInput, followupPreview, followupUpload, followupChangeButton, followupAnalyzeButton);
     clearError();
+  }
+
+  document.getElementById("new-followup").addEventListener("click", () => {
+    const actual = borrador().leer();
+    if ((initialFile || followupFile || actual.perfil || actual.tratamiento || actual.observaciones)
+        && !window.confirm("¿Iniciar un seguimiento nuevo? Los cambios del cultivo actual se conservarán como borrador.")) return;
+    nuevoSeguimiento();
   });
 
   async function refreshArchive() {
@@ -624,8 +689,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   archive.addEventListener("toggle", () => { if (archive.open) refreshArchive(); });
-  const archivedId = new URLSearchParams(location.search).get("archivado");
-  if (archivedId) archive.open = true;
+  const archivedId = new URLSearchParams(location.search).get("archivado") || anterior.archivado;
+  if (archivedId || anterior.archivo) archive.open = true;
+  if (new URLSearchParams(location.search).has("archivado")) memoria.actualizar({ id: null, archivado: archivedId });
   deleteCrop.addEventListener("click", () => {
     if (!activeTracking || deleting) return;
     deleting = activeTracking;
@@ -645,7 +711,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     try {
       await FitoscanAPI.eliminarSeguimiento(crop.id_seguimiento);
       crops.delete(crop.id_seguimiento);
-      if (activeTracking?.id_seguimiento === crop.id_seguimiento) document.getElementById("new-followup").click();
+      if (activeTracking?.id_seguimiento === crop.id_seguimiento) nuevoSeguimiento();
       renderCropOptions();
       cropListStatus.textContent = `«${crop.nombre_ficha || crop.planta}» se archivó. Puedes recuperarlo en Cultivos archivados.`;
       if (archive.open) refreshArchive();
@@ -657,7 +723,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
-  loadFollowupButton.addEventListener("click", async () => {
+  async function abrirSeguimiento(restaurando = false) {
     if (!existingSelect.value) {
       setError("Elige uno de tus seguimientos guardados o inicia uno nuevo.");
       return;
@@ -672,14 +738,15 @@ document.addEventListener("DOMContentLoaded", async () => {
       await renderTracking(data);
       history.replaceState(null, "", `seguimiento.html?id=${encodeURIComponent(data.id_seguimiento)}`);
       clearError();
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.scrollTo({ top: restaurando ? anterior.scroll || 0 : 0, behavior: restaurando ? "instant" : "smooth" });
     } catch (error) {
       setError(error.message);
     } finally {
       openingCrop = false;
       updateOpenButton();
     }
-  });
+  }
+  loadFollowupButton.addEventListener("click", () => abrirSeguimiento());
 
   initialAnalyzeButton.addEventListener("click", async () => {
     if (!initialFile) {
@@ -693,6 +760,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     initialAnalyzeButton.innerHTML = '<span class="spinner"></span> Analizando imagen inicial…';
     try {
       const data = await FitoscanAPI.iniciarSeguimiento(form);
+      borrador(null).limpiar();
+      borrador(null).borrarArchivo("foto");
+      initialFile = null;
       await renderTracking(data);
       history.replaceState(null, "", `seguimiento.html?id=${encodeURIComponent(data.id_seguimiento)}`);
       clearError();
@@ -710,10 +780,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       setError("Inicia o abre un seguimiento antes de registrar un tratamiento.");
       return;
     }
+    const id = activeTracking.id_seguimiento;
     const button = document.getElementById("save-treatment");
     button.disabled = true;
     try {
-      await FitoscanAPI.guardarTratamientoSeguimiento(activeTracking.id_seguimiento, {
+      await FitoscanAPI.guardarTratamientoSeguimiento(id, {
         tratamiento: document.getElementById("treatment-description").value.trim(),
         producto: document.getElementById("product").value.trim(),
         dosis: document.getElementById("dose").value.trim(),
@@ -721,12 +792,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         costo: Number(document.getElementById("treatment-cost").value),
         observaciones: document.getElementById("treatment-observations").value.trim() || null,
       });
+      borrador(id).actualizar({ tratamiento: null });
+      if (activeTracking?.id_seguimiento !== id) return;
       treatmentForm.reset();
       document.getElementById("application-date").value = localDate;
       treatmentSaved.textContent = "Tratamiento guardado. Quedará asociado al siguiente análisis de imagen.";
       treatmentSaved.classList.remove("hidden");
-      const refreshed = await FitoscanAPI.obtenerSeguimiento(activeTracking.id_seguimiento);
-      await renderTracking(refreshed);
+      const refreshed = await FitoscanAPI.obtenerSeguimiento(id);
+      if (activeTracking?.id_seguimiento === id) await renderTracking(refreshed);
       clearError();
     } catch (error) {
       setError(error.message);
@@ -744,6 +817,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       setError("Sube una nueva imagen de seguimiento.");
       return;
     }
+    const id = activeTracking.id_seguimiento;
     const form = new FormData();
     form.append("imagen", followupFile);
     form.append("observaciones", document.getElementById("followup-observations").value.trim());
@@ -751,11 +825,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     followupAnalyzeButton.disabled = true;
     followupAnalyzeButton.innerHTML = '<span class="spinner"></span> Analizando seguimiento…';
     try {
-      const data = await FitoscanAPI.agregarRegistroSeguimiento(activeTracking.id_seguimiento, form);
+      const data = await FitoscanAPI.agregarRegistroSeguimiento(id, form);
+      await borrador(data.id_seguimiento).borrarArchivo("foto");
+      borrador(data.id_seguimiento).actualizar({ observaciones: "", equivalente: false });
+      if (activeTracking?.id_seguimiento !== id) return;
       followupFile = null;
       clearSelectedImage(followupFileInput, followupPreview, followupUpload, followupChangeButton, followupAnalyzeButton);
       document.getElementById("followup-observations").value = "";
-    document.getElementById("followup-equivalent").checked = false;
+      document.getElementById("followup-equivalent").checked = false;
       await renderTracking(data);
       clearError();
       comparisonSection.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -770,12 +847,21 @@ document.addEventListener("DOMContentLoaded", async () => {
   try {
     const saved = await FitoscanAPI.obtenerSeguimientos();
     saved.forEach((data) => crops.set(data.id_seguimiento, data));
-    renderCropOptions();
-    const requestedId = new URLSearchParams(location.search).get("id");
+    const params = new URLSearchParams(location.search);
+    const requestedId = params.get("id") || (!params.has("archivado") && anterior.id ? String(anterior.id) : null);
+    renderCropOptions(anterior.seleccionado || "");
     if (requestedId && saved.some((item) => String(item.id_seguimiento) === requestedId)) {
+      if (![...existingSelect.options].some((opcion) => opcion.value === requestedId)) {
+        cropSearch.value = "";
+        renderCropOptions(requestedId);
+      }
       existingSelect.value = requestedId;
       updateOpenButton();
-      loadFollowupButton.click();
+      await abrirSeguimiento(!params.has("id") || String(anterior.id) === requestedId);
+    } else {
+      byId("initial-observations").value = borrador(null).leer().observaciones || "";
+      const foto = await borrador(null).archivo("foto");
+      if (foto && !initialFile && !activeTracking) elegirInicial(foto, false);
     }
   } catch (error) {
     setError(error.message);

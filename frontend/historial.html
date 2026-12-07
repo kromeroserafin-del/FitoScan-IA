@@ -3,36 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FitoScan — Historial de actividad</title>
+  <title>FitoScan IA — Historial de actividad</title>
   <script>window.FITOSCAN_AUTHORIZED = Boolean(localStorage.getItem("fitoscan_token")); if (!window.FITOSCAN_AUTHORIZED) location.replace("index.html");</script>
   <link rel="stylesheet" href="css/styles.css?v=21" />
+  <link rel="stylesheet" href="css/identidad.css?v=1" />
 </head>
 <body>
   <div class="app-shell">
-    <aside class="sidebar" id="sidebar">
-      <div class="sidebar__brand"><span class="sidebar__brand-icon">🌿</span> FitoScan</div>
-      <nav>
-        <a class="nav-link" href="dashboard.html">Panel principal</a>
-        <a class="nav-link" href="diagnostico.html">Diagnóstico inteligente</a>
-        <a class="nav-link" href="chatbot.html">Flora, asistente</a>
-        <a class="nav-link" href="seguimiento.html">Mis cultivos</a>
-        <a class="nav-link" href="clima.html">Clima</a>
-        <a class="nav-link" href="historial.html">Historial</a>
-      </nav>
-      <div class="sidebar__footer">FitoScan v2.0 · IA + Deep Learning</div>
-    </aside>
+    <aside class="sidebar" id="sidebar" aria-label="Men? FitoScan IA"></aside>
 
     <main class="main-content">
-      <div class="topbar">
-        <div class="flex items-center gap-12">
-          <button class="menu-toggle" id="menu-toggle">☰</button>
-          <h1>Historial de actividad</h1>
-        </div>
-        <div class="topbar__user">
-          <span>👤 <strong id="current-user-name">Usuario</strong></span>
-          <button class="btn btn-secondary" id="logout-btn">Salir</button>
-        </div>
-      </div>
+      <div class="topbar"><h1>Historial de actividad</h1></div>
 
       <div class="card">
         <div class="filter-tabs" id="filter-tabs">
@@ -51,9 +32,10 @@
   </div>
 
   <script src="js/config.js?v=12"></script>
-  <script src="js/api.js?v=21"></script>
-  <script src="js/auth.js?v=13"></script>
-  <script src="js/nav.js?v=13"></script>
-  <script src="js/historial.js?v=21"></script>
+  <script src="js/api.js?v=31"></script>
+  <script src="js/sesion-trabajo.js?v=1"></script>
+  <script src="js/auth.js?v=14"></script>
+  <script src="js/nav.js?v=32"></script>
+  <script src="js/historial.js?v=31"></script>
 </body>
 </html>

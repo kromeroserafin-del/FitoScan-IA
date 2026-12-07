@@ -7,6 +7,18 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.database import Base
 
 
+class TrabajoDiagnostico(Base):
+    __tablename__ = "trabajos_diagnostico"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), index=True)
+    estado: Mapped[str] = mapped_column(String(20))
+    vence_en: Mapped[float] = mapped_column(Float, index=True)
+    diagnostico_id: Mapped[int | None] = mapped_column(ForeignKey("diagnosticos.id", ondelete="SET NULL"))
+    error: Mapped[str | None] = mapped_column(String(300))
+    motivo_segmentacion: Mapped[str | None] = mapped_column(String(50))
+
+
 def calcular_estado(enfermedad: str) -> str:
     """Solo para registros antiguos sin `estado` guardado."""
     texto = enfermedad.lower()

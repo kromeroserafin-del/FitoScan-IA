@@ -1,6 +1,7 @@
 """Autenticación (JWT), diagnóstico por imagen (archivo inválido, modelos no disponibles) e historial."""
 import unittest
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 import cv2
 import numpy as np
@@ -12,6 +13,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.api.routes import auth, chatbot, diagnostico, historial
 from app.models.user import Usuario
+from app.models.diagnosis import TrabajoDiagnostico
 from app.db.database import Base, get_db
 from app.models.password_reset import CodigoRecuperacion  # noqa: F401
 from app.services import diagnosis_service
@@ -79,6 +81,44 @@ class AutenticacionTests(ApiBase):
 
 
 class DiagnosticoApiTests(ApiBase):
+    def test_trabajo_reutiliza_resultado_y_pertenece_a_su_usuario(self):
+        propietaria = self.registrar()
+        otra_persona = self.registrar("otra@example.com")
+        ruta = f"/api/diagnostico/trabajos/{uuid4()}"
+        foto = {"imagen": ("hoja.png", _png_valido(), "image/png")}
+        resultado = {
+            "planta": "Manzano", "nombre_cientifico": None, "confianza_planta": 0.99,
+            "enfermedad": "Planta sana", "confianza_enfermedad": 0.98, "fuente_planta": "gemini_vision",
+            "fuente_diagnostico": "gemini_vision", "version_modelo": "prueba", "gravedad": "Ninguna",
+            "estado": "Planta sana", "explicacion": "Hoja de prueba", "recomendaciones": [],
+        }
+        analizar = AsyncMock(return_value=resultado)
+        with patch.object(diagnostico, "SessionLocal", self.session_factory), \
+                patch.object(diagnostico, "diagnosticar", analizar), \
+                patch.object(diagnostico.seguimiento, "_guardar_archivo", return_value=("hoja.png", None)):
+            primero = self.client.put(ruta, files=foto, headers=propietaria)
+            self.assertEqual(primero.status_code, 202, primero.text)
+            self.assertEqual(primero.json()["estado"], "procesando")
+            final = self.client.get(ruta, headers=propietaria).json()
+            self.assertEqual(final["estado"], "completado")
+            repetir = self.client.put(ruta, files=foto, headers=propietaria)
+            self.assertEqual(repetir.json()["diagnostico_id"], final["diagnostico_id"])
+            self.assertEqual(self.client.get(ruta, headers=otra_persona).status_code, 404)
+            self.assertEqual(self.client.put(ruta, files=foto, headers=otra_persona).status_code, 404)
+            analizar.assert_awaited_once()
+        historial_usuario = self.client.get("/api/historial/", headers=propietaria).json()
+        self.assertEqual(len(historial_usuario), 1)
+
+    def test_trabajo_sin_vigencia_informa_interrupcion(self):
+        cabeceras = self.registrar()
+        solicitud = str(uuid4())
+        with self.session_factory.begin() as db:
+            usuario = db.query(Usuario).filter_by(correo="ana@example.com").one()
+            db.add(TrabajoDiagnostico(id=solicitud, usuario_id=usuario.id, estado="procesando", vence_en=0))
+        estado = self.client.get(f"/api/diagnostico/trabajos/{solicitud}", headers=cabeceras)
+        self.assertEqual(estado.json()["estado"], "interrumpido")
+        self.assertEqual(self.client.get("/api/historial/", headers=cabeceras).json(), [])
+
     def test_flora_usa_diagnostico_elegido_y_rechaza_diagnostico_ajeno(self):
         propietaria = self.registrar()
         otra_persona = self.registrar("otra@example.com")

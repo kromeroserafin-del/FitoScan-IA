@@ -12,7 +12,7 @@ import numpy as np
 import sys
 
 
-from app.services.segmentation_service import clases_semanticas
+from app.services.segmentation_service import ARCHIVO_ONNX, _ModeloOnnx, clases_semanticas
 from ml.segmentation.data import (BACKEND_DIR, SegDatasetError, cargar_conjunto, dividir_pares, listar_pares)
 from ml.segmentation.metrics import metricas_conjunto
 
@@ -26,30 +26,37 @@ def main() -> int:
     parser.add_argument("--manifiesto", type=Path)
     parser.add_argument("--sanas", type=Path, help="Subcarpetas por cultivo con fotos sanas independientes")
     parser.add_argument("--calibrar", action="store_true", help="Elige el umbral usando solo la validación")
+    parser.add_argument("--onnx", action="store_true", help="Evalúa el artefacto CPU desplegable")
     args = parser.parse_args()
-    ruta, ruta_meta = args.modelo / "disease_segmentation.keras", args.modelo / "segmentation_metadata.json"
+    ruta = args.modelo / (ARCHIVO_ONNX if args.onnx else "disease_segmentation.keras")
+    ruta_meta = args.modelo / "segmentation_metadata.json"
     if not ruta.is_file() or not ruta_meta.is_file():
         print("Modelo de segmentación no entrenado (pendiente de entrenamiento).", file=sys.stderr)
         return 1
     meta = json.loads(ruta_meta.read_text(encoding="utf-8"))
-    try:
-        import tensorflow as tf
-    except ImportError:
-        print("TensorFlow no está instalado.", file=sys.stderr)
-        return 2
-
     try:
         _, validacion, test = dividir_pares(listar_pares(args.datos / "images", args.datos / "masks"),
                                       args.manifiesto or args.datos / "pares.csv")
     except (SegDatasetError, OSError, KeyError) as exc:
         print(exc, file=sys.stderr)
         return 1
-    modelo = tf.keras.models.load_model(ruta, compile=False)
+    if args.onnx:
+        modelo = _ModeloOnnx(ruta, meta["image_size"])
+
+        def predecir(lote):
+            return np.concatenate([modelo.predict(imagen[None], verbose=0) for imagen in lote])
+    else:
+        import tensorflow as tf
+
+        modelo = tf.keras.models.load_model(ruta, compile=False)
+
+        def predecir(lote):
+            return modelo.predict(lote, verbose=0)
     x, y = cargar_conjunto(test, meta["image_size"])
     umbral = float(meta.get("umbral_lesion", 0.0))
     if args.calibrar:
         xv, yv = cargar_conjunto(validacion, meta["image_size"])
-        pv = modelo.predict(xv, verbose=0)
+        pv = predecir(xv)
         fondo = yv == 0
         opciones = []
         for candidato in (0.0, 0.45, 0.55, 0.65, 0.75, 0.85):
@@ -58,7 +65,7 @@ def main() -> int:
             iou = metricas_conjunto(list(yv == 2), list(estimado))["global"]["iou"]
             opciones.append((error_fondo <= 0.01, iou, -error_fondo, candidato))
         umbral = max(opciones)[-1]
-    pred = clases_semanticas(modelo.predict(x, verbose=0), umbral)
+    pred = clases_semanticas(predecir(x), umbral)
     resultado = {"umbral_lesion": umbral, "lesion": metricas_conjunto(list(y == 2), list(pred == 2)),
                  "tejido": metricas_conjunto(list(y > 0), list(pred > 0))}
     resultado["por_planta"] = {}
@@ -89,7 +96,7 @@ def main() -> int:
                     img = cv2.resize(img, (meta["image_size"], meta["image_size"]), interpolation=cv2.INTER_AREA)
                     fotos.append(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
             if fotos:
-                sanas = clases_semanticas(modelo.predict(np.asarray(fotos, dtype=np.float32), verbose=0), umbral)
+                sanas = clases_semanticas(predecir(np.asarray(fotos, dtype=np.float32)), umbral)
                 tejido = (sanas > 0).sum(axis=(1, 2))
                 fracciones = 100 * (sanas[tejido > 0] == 2).sum(axis=(1, 2)) / tejido[tejido > 0]
                 resultado["fotos_sanas"][carpeta.name] = {
@@ -98,7 +105,8 @@ def main() -> int:
                     "mediana_pct": round(float(np.median(fracciones)), 2) if len(fracciones) else None,
                     "p95_pct": round(float(np.percentile(fracciones, 95)), 2) if len(fracciones) else None,
                 }
-    salida = args.modelo / "metrics" / "segmentation_metrics.json"
+    nombre_salida = "segmentation_metrics_onnx.json" if args.onnx else "segmentation_metrics.json"
+    salida = args.modelo / "metrics" / nombre_salida
     salida.parent.mkdir(parents=True, exist_ok=True)
     salida.write_text(json.dumps(resultado, indent=2), encoding="utf-8")
     print(json.dumps(resultado, indent=2))

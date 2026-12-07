@@ -1,5 +1,6 @@
 // Sesión de usuario: login, registro, recuperación, cierre de sesión y protección de páginas.
 function fitoscanClearSession() {
+  const limpieza = FitoscanSesion.limpiar();
   localStorage.removeItem("fitoscan_token");
   localStorage.removeItem("fitoscan_user");
   localStorage.removeItem("fitoscan_historial");
@@ -7,17 +8,18 @@ function fitoscanClearSession() {
   Object.keys(localStorage)
     .filter((k) => k.startsWith("fitoscan_chat_"))
     .forEach((k) => localStorage.removeItem(k));
+  return limpieza;
 }
 
-function fitoscanStartSession(result) {
-  fitoscanClearSession(); // evita mezclar datos locales de otro usuario
+async function fitoscanStartSession(result) {
+  await fitoscanClearSession();
   localStorage.setItem("fitoscan_token", result.access_token);
   localStorage.setItem("fitoscan_user", JSON.stringify(result.user));
   window.location.replace("dashboard.html");
 }
 
-function fitoscanLogout() {
-  fitoscanClearSession();
+async function fitoscanLogout() {
+  await fitoscanClearSession();
   window.location.replace("index.html");
 }
 

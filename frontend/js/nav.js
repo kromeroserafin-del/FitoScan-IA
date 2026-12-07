@@ -1,4 +1,4 @@
-// Navegación con enlaces HTML nativos; aquí solo se gestiona estado visual del menú.
+// Cabecera y navegación compartidas. Los enlaces mantienen la navegación nativa.
 if (window.FITOSCAN_AUTHORIZED === true) {
   let pageGeneration = 0;
 
@@ -17,6 +17,34 @@ if (window.FITOSCAN_AUTHORIZED === true) {
     const sidebar = document.getElementById("sidebar");
     if (!sidebar || sidebar.dataset.navigationInitialized === "true") return;
     sidebar.dataset.navigationInitialized = "true";
+
+    const icono = (nombre) => `<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="assets/fitoscan-icons.svg#${nombre}"></use></svg>`;
+    const marca = `${icono("brand")}<span>FitoScan IA</span>`;
+    const destinos = [
+      ["dashboard", "dashboard", "Panel principal"],
+      ["diagnostico", "scan", "Diagnóstico inteligente"],
+      ["chatbot", "assistant", "Flora asistente"],
+      ["seguimiento", "sprout", "Mis cultivos"],
+      ["clima", "weather", "Clima"],
+      ["historial", "history", "Historial"],
+    ];
+    sidebar.innerHTML = `
+      <button class="sidebar__close" type="button" aria-label="Cerrar menú">${icono("close")}</button>
+      <a class="fitoscan-brand" href="dashboard.html">${marca}</a>
+      <nav aria-label="Navegación principal">
+        ${destinos.map(([pagina, icon, etiqueta]) =>
+          `<a class="nav-link" href="${pagina}.html">${icono(icon)}<span>${etiqueta}</span></a>`).join("")}
+      </nav>
+      <button class="sidebar__exit" id="logout-btn" type="button">${icono("logout")}<span>Salir</span></button>`;
+    const topbar = document.querySelector(".topbar");
+    const heading = topbar.querySelector("h1");
+    topbar.innerHTML = `
+      <div class="topbar__heading">
+        <button class="menu-toggle" id="menu-toggle" type="button" aria-label="Abrir menú">${icono("menu")}</button>
+        <a class="fitoscan-brand topbar__brand" href="dashboard.html">${marca}</a>
+      </div>
+      <div class="topbar__account">${icono("user")}<strong id="current-user-name">Usuario</strong></div>`;
+    topbar.querySelector(".topbar__heading").append(heading);
 
     const menu = sidebar.querySelector("nav");
     const user = fitoscanCurrentUser();
@@ -57,7 +85,7 @@ if (window.FITOSCAN_AUTHORIZED === true) {
           const adminLink = document.createElement("a");
           adminLink.className = "nav-link";
           adminLink.href = "dashboard.html#admin-module";
-          adminLink.textContent = "Centro de administración";
+          adminLink.innerHTML = `${icono("settings")}<span>Centro de administración</span>`;
           adminLink.dataset.adminLink = "true";
           menu.appendChild(adminLink);
           updateActiveLink();
@@ -69,30 +97,39 @@ if (window.FITOSCAN_AUTHORIZED === true) {
 
     const toggleBtn = document.getElementById("menu-toggle");
     if (toggleBtn) {
+      const main = document.querySelector(".main-content");
+      const mobile = matchMedia("(max-width: 768px)");
+      const close = sidebar.querySelector(".sidebar__close");
       const backdrop = document.createElement("div");
       backdrop.className = "sidebar-backdrop";
+      backdrop.setAttribute("aria-hidden", "true");
       document.body.appendChild(backdrop);
-      const setOpen = (open) => {
+      function setOpen(open, devolverFoco = false) {
         sidebar.classList.toggle("open", open);
         backdrop.classList.toggle("show", open);
         document.body.classList.toggle("menu-open", open);
+        sidebar.inert = mobile.matches && !open;
+        main.inert = open;
         toggleBtn.setAttribute("aria-expanded", String(open));
-      };
+        if (open) close.focus();
+        else if (devolverFoco && mobile.matches) toggleBtn.focus();
+      }
 
       toggleBtn.setAttribute("aria-controls", "sidebar");
-      toggleBtn.setAttribute("aria-expanded", "false");
       toggleBtn.addEventListener("click", () => setOpen(!sidebar.classList.contains("open")));
-      backdrop.addEventListener("click", () => setOpen(false));
+      close.addEventListener("click", () => setOpen(false, true));
+      backdrop.addEventListener("click", () => setOpen(false, true));
       sidebar.addEventListener("click", (event) => {
         if (event.target instanceof Element && event.target.closest("a.nav-link")) setOpen(false);
       });
       document.addEventListener("keydown", (event) => {
-        if (event.key === "Escape") setOpen(false);
+        if (event.key === "Escape" && sidebar.classList.contains("open")) setOpen(false, true);
       });
-      window.addEventListener("resize", () => {
-        if (window.innerWidth > 768) setOpen(false);
-      });
+      mobile.addEventListener("change", () => setOpen(false));
+      window.addEventListener("pagehide", () => setOpen(false));
+      setOpen(false);
     }
+    window.addEventListener("hashchange", updateActiveLink);
 
     const logoutBtn = document.getElementById("logout-btn");
     if (logoutBtn) logoutBtn.addEventListener("click", fitoscanLogout);

@@ -52,5 +52,9 @@ window.vincularMapaUbicacion = function vincularMapaUbicacion(panel, lat, lon, o
   else iniciarMapa();
   lat.addEventListener("change", () => actualizarMarcador());
   lon.addEventListener("change", () => actualizarMarcador());
+  actualizarMarcador.vista = () => map ? { centro: map.getCenter().wrap(), zoom: map.getZoom() } : null;
+  actualizarMarcador.restaurarVista = (vista) => {
+    if (map && vista) map.setView([vista.centro.lat, vista.centro.lng], vista.zoom);
+  };
   return actualizarMarcador;
 };

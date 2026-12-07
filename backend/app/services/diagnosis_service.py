@@ -168,23 +168,47 @@ class DiagnosticoNoDisponible(Exception):
         self.detalle_tecnico = detalle_tecnico
 
 
-def _segmentar_bytes(contenido: bytes, planta: str | None, enfermedad: str | None) -> dict | None:
-    """Segmentación de la lesión; nunca interrumpe el diagnóstico (devuelve None si falla)."""
+def _segmentar_bytes(contenido: bytes, diagnostico: dict) -> tuple[dict | None, str | None]:
+    """La segmentación nunca interrumpe el diagnóstico."""
     try:
-        return segmentation_service.segmentar(leer_imagen_desde_bytes(contenido), planta, enfermedad)
+        imagen = leer_imagen_desde_bytes(contenido)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Segmentación no disponible: %s", exc)
-        return None
+        return None, "error_de_inferencia"
+
+    planta = diagnostico.get("planta")
+    if not planta or planta == PLANTA_NO_RECONOCIDA:
+        motivo = "planta_no_identificada"
+    elif diagnostico.get("estado") == ESTADO_NO_CONCLUYENTE:
+        motivo = "diagnostico_no_concluyente"
+    else:
+        try:
+            seg, motivo = segmentation_service.evaluar(
+                imagen, planta, diagnostico.get("enfermedad"), diagnostico.get("nombre_cientifico"),
+            )
+            if seg:
+                return seg, None
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Segmentación U-Net no disponible: %s", exc)
+            motivo = "error_de_inferencia"
+
+    try:
+        return segmentation_service.resaltar_color(imagen), motivo
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Realce por color no disponible: %s", exc)
+        return None, motivo
 
 
-def _adjuntar_segmentacion(resultado: dict, seg: dict | None) -> dict:
-    """Adjunta únicamente áreas generadas por el modelo supervisado."""
+def _adjuntar_segmentacion(resultado: dict, seg: dict | None, motivo: str | None) -> dict:
+    """Adjunta el realce disponible y reserva la medición para U-Net."""
     resultado.setdefault("segmentacion", None)
     resultado["area_afectada"] = None
-    if not seg or seg["metodo"] != segmentation_service.METODO_UNET:
+    resultado["motivo_segmentacion"] = motivo
+    if not seg:
         return resultado
     resultado["segmentacion"] = seg
-    resultado["area_afectada"] = seg["area_afectada"]
+    if seg["metodo"] == segmentation_service.METODO_UNET:
+        resultado["area_afectada"] = seg["area_afectada"]
     return resultado
 
 
@@ -195,19 +219,17 @@ async def _diagnosticar_con_cnn(contenido: bytes, content_type: str) -> dict:
         externo = await identificar_planta_externa(contenido, content_type)
 
     decision = decidir(raw, externo)
-    seg = await run_in_threadpool(_segmentar_bytes, contenido, decision.get("planta"), decision.get("enfermedad"))
+    seg, motivo = await run_in_threadpool(_segmentar_bytes, contenido, decision)
     decision["area_afectada"] = seg["area_afectada"] if seg else None
-    if seg and decision["estado"] == ESTADO_ENFERMA:
-        decision["gravedad"] = gravedad_por_area(seg["area_afectada"])
     resultado = await _redactar(decision)
     resultado["fuente_diagnostico"] = FUENTE_CNN
-    return _adjuntar_segmentacion(resultado, seg)
+    return _adjuntar_segmentacion(resultado, seg, motivo)
 
 
 async def _diagnosticar_con_gemini(contenido: bytes) -> dict:
     imagen, mime = await run_in_threadpool(preparar_para_vision, contenido)
     datos = await diagnosticar_con_gemini_vision(imagen, mime)
-    seg = await run_in_threadpool(_segmentar_bytes, contenido, datos.get("planta"), datos.get("enfermedad"))
+    seg, motivo = await run_in_threadpool(_segmentar_bytes, contenido, datos)
     return _adjuntar_segmentacion({
         **datos,
         "fuente_diagnostico": FUENTE_GEMINI,
@@ -217,7 +239,7 @@ async def _diagnosticar_con_gemini(contenido: bytes) -> dict:
         "advertencias": [
             "Análisis visual con IA: las confianzas son estimaciones orientativas, no probabilidades calibradas."
         ],
-    }, seg)
+    }, seg, motivo)
 
 
 async def diagnosticar(contenido: bytes, content_type: str = "image/jpeg") -> dict:

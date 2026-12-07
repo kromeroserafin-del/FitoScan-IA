@@ -1,5 +1,7 @@
 """Segmentación supervisada del fondo, tejido visible y lesiones."""
+import hashlib
 import logging
+import re
 import threading
 import unicodedata
 from pathlib import Path
@@ -8,51 +10,81 @@ import cv2
 import numpy as np
 
 from app.services.cnn_service import directorio_modelos, leer_json
+from app.services.image_processing import colores_foliares
 
 logger = logging.getLogger("fitoscan.segmentacion")
 
 ARCHIVO_MODELO = "disease_segmentation.keras"
+ARCHIVO_ONNX = "disease_segmentation.onnx"
 ARCHIVO_METADATOS = "segmentation_metadata.json"
 METODO_UNET = "unet"
 METODO_HEURISTICA = "heuristica_color"
 LADO_MAX_VISUAL = 512
 
 _lock = threading.Lock()
+_inferencia = threading.Lock()
 _cache: dict = {"intentado": False, "modelo": None, "meta": None, "error": None}
 
 
-def _leer_meta(ruta: Path) -> dict | None:
+def _artefactos() -> tuple[Path | None, dict | None, str | None]:
+    d = directorio_modelos()
+    keras, onnx = d / ARCHIVO_MODELO, d / ARCHIVO_ONNX
+    if not keras.is_file() and not onnx.is_file():
+        return None, None, "modelo_no_entrenado"
     try:
-        return leer_json(ruta)
-    except Exception:  # noqa: BLE001 - metadatos ausentes o corruptos equivalen a modelo no disponible
-        return None
+        meta = leer_json(d / ARCHIVO_METADATOS)
+    except (ValueError, OSError):
+        return None, None, "metadatos_invalidos"
+    if (not isinstance(meta, dict) or meta.get("clases") != ["fondo", "tejido_sin_lesion", "lesion"]
+            or not isinstance(meta.get("image_size"), int) or meta["image_size"] < 16
+            or not meta.get("version") or not meta.get("metricas_test")
+            or not isinstance(meta.get("plantas_validadas"), list) or not meta["plantas_validadas"]
+            or not all(isinstance(nombre, str) and nombre.strip() for nombre in meta["plantas_validadas"])):
+        return None, None, "metadatos_invalidos"
+    ruta = onnx if meta.get("onnx_sha256") and onnx.is_file() else keras
+    if not ruta.is_file():
+        return None, None, "artefacto_incompleto"
+    return ruta, meta, None
 
 
-def _cargar_unet() -> None:
+class _ModeloOnnx:
+    def __init__(self, ruta: Path, size: int):
+        import onnxruntime as ort
+
+        opciones = ort.SessionOptions()
+        opciones.intra_op_num_threads = 1
+        opciones.inter_op_num_threads = 1
+        opciones.enable_cpu_mem_arena = False
+        self.sesion = ort.InferenceSession(str(ruta), opciones, providers=["CPUExecutionProvider"])
+        entrada, = self.sesion.get_inputs()
+        salida, = self.sesion.get_outputs()
+        geometria = [1, size, size, 3]
+        if any(t.shape != geometria or t.type != "tensor(float)" for t in (entrada, salida)):
+            raise ValueError("Geometría o tipo de entrada o salida incompatible")
+        self.entrada = entrada.name
+
+    def predict(self, imagen: np.ndarray, *, verbose: int) -> np.ndarray:
+        return self.sesion.run(None, {self.entrada: imagen})[0]
+
+
+def _cargar_unet(ruta: Path, meta: dict) -> None:
     """Carga únicamente pesos con un contrato de tejido y lesión evaluado."""
     with _lock:
         if _cache["intentado"]:
             return
         _cache["intentado"] = True
-        d = directorio_modelos()
-        ruta, meta = d / ARCHIVO_MODELO, _leer_meta(d / ARCHIVO_METADATOS)
-        if not ruta.is_file():
-            _cache["error"] = "modelo_no_entrenado"
-            return
-        if (not meta or meta.get("clases") != ["fondo", "tejido_sin_lesion", "lesion"]
-                or not isinstance(meta.get("image_size"), int) or meta["image_size"] < 16
-                or not meta.get("version") or not meta.get("metricas_test")
-                or not isinstance(meta.get("plantas_validadas"), list) or not meta["plantas_validadas"]
-                or not all(isinstance(nombre, str) and nombre.strip() for nombre in meta["plantas_validadas"])):
-            _cache["error"] = "metadatos_invalidos"
-            return
         try:
-            import tensorflow as tf
-
-            modelo = tf.keras.models.load_model(ruta, compile=False)
             size = meta["image_size"]
-            if modelo.input_shape[1:] != (size, size, 3) or modelo.output_shape[1:] != (size, size, 3):
-                raise ValueError("Geometría de entrada o salida incompatible")
+            if ruta.suffix == ".onnx":
+                if hashlib.sha256(ruta.read_bytes()).hexdigest() != meta["onnx_sha256"]:
+                    raise ValueError("El artefacto ONNX no corresponde a la versión declarada")
+                modelo = _ModeloOnnx(ruta, size)
+            else:
+                import tensorflow as tf
+
+                modelo = tf.keras.models.load_model(ruta, compile=False)
+                if modelo.input_shape[1:] != (size, size, 3) or modelo.output_shape[1:] != (size, size, 3):
+                    raise ValueError("Geometría de entrada o salida incompatible")
             _cache["modelo"] = modelo
             _cache["meta"] = meta
         except Exception as exc:  # noqa: BLE001
@@ -66,18 +98,22 @@ def reiniciar_cache() -> None:
 
 
 def estado() -> dict:
-    _cargar_unet()
-    meta = _cache["meta"] or {}
+    ruta, meta, error = _artefactos()
+    meta = meta or {}
     cargado = _cache["modelo"] is not None
+    error = _cache["error"] or error
+    disponible = ruta is not None and not error
     return {
-        "modelo_disponible": cargado,
-        "metodo_activo": METODO_UNET if cargado else None,
-        "version_modelo": meta.get("version") if cargado else None,
-        "plantas_validadas": meta.get("plantas_validadas", []) if cargado else [],
-        "alcance": meta.get("uso_local") if cargado else None,
-        "pendiente_de_entrenamiento": not cargado and _cache["error"] == "modelo_no_entrenado",
-        "motivo": None if cargado else _cache["error"],
-        "metricas_test": meta.get("metricas_test") if cargado else None,
+        "modelo_disponible": disponible,
+        "modelo_cargado": cargado,
+        "motor": ruta.suffix[1:] if disponible else None,
+        "metodo_activo": METODO_UNET if disponible else None,
+        "version_modelo": meta.get("version") if disponible else None,
+        "plantas_validadas": meta.get("plantas_validadas", []) if disponible else [],
+        "alcance": meta.get("uso_local") if disponible else None,
+        "pendiente_de_entrenamiento": error == "modelo_no_entrenado",
+        "motivo": error,
+        "metricas_test": meta.get("metricas_test") if disponible else None,
     }
 
 
@@ -108,6 +144,25 @@ def _visuales(imagen_bgr: np.ndarray, mascara: np.ndarray) -> tuple[bytes, bytes
     return png_overlay.tobytes(), png_mascara.tobytes()
 
 
+def resaltar_color(imagen_bgr: np.ndarray) -> dict | None:
+    """Resalta coloraciones rodeadas de verde sin estimar área ni diagnosticar lesiones."""
+    alto, ancho = imagen_bgr.shape[:2]
+    escala = min(1.0, LADO_MAX_VISUAL / max(alto, ancho))
+    reducida = cv2.resize(imagen_bgr, (max(1, round(ancho * escala)), max(1, round(alto * escala))),
+                          interpolation=cv2.INTER_AREA)
+    verde, anomalo = colores_foliares(reducida)
+    if cv2.countNonZero(verde) < max(32, verde.size * .03):
+        return None
+    lado = max(5, round(max(reducida.shape[:2]) * .07) | 1)
+    entorno = cv2.morphologyEx(verde, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (lado, lado)))
+    zonas = cv2.bitwise_and(anomalo, entorno)
+    zonas = cv2.morphologyEx(zonas, cv2.MORPH_OPEN, np.ones((3, 3), dtype="uint8"))
+    if not cv2.countNonZero(zonas):
+        return None
+    overlay, _ = _visuales(reducida, zonas)
+    return {"metodo": METODO_HEURISTICA, "area_afectada": None, "version_modelo": None, "overlay_png": overlay}
+
+
 def clases_semanticas(probabilidades: np.ndarray, umbral_lesion: float = 0.0) -> np.ndarray:
     clases = probabilidades.argmax(axis=-1).astype("uint8")
     descartar = (clases == 2) & (probabilidades[..., 2] < umbral_lesion)
@@ -116,24 +171,56 @@ def clases_semanticas(probabilidades: np.ndarray, umbral_lesion: float = 0.0) ->
 
 
 def _normalizar(texto: str) -> str:
-    return "".join(c for c in unicodedata.normalize("NFKD", texto.casefold()) if not unicodedata.combining(c)).strip()
+    sin_tildes = "".join(c for c in unicodedata.normalize("NFKD", texto.casefold()) if not unicodedata.combining(c))
+    return " ".join(re.findall(r"[^\W_]+", sin_tildes))
 
 
-def segmentar(imagen_bgr: np.ndarray, planta: str | None = None, enfermedad: str | None = None) -> dict | None:
-    """Segmenta únicamente imágenes del dominio validado del modelo cargado."""
-    _cargar_unet()
-    if _cache["modelo"] is None or not planta:
-        return None
-    meta = _cache["meta"]
+def _nombres_de_planta(nombre: str) -> set[str]:
+    def normalizar(nombre: str) -> str:
+        etiqueta = _normalizar(nombre)
+        if etiqueta in {"malus domestica borkh", "malus x domestica", "malus x domestica borkh"}:
+            return "malus domestica"
+        return etiqueta
+
+    simple = {normalizar(nombre)}
+    nombres = re.fullmatch(r"([^()]+)\(([^()]+)\)\s*", nombre)
+    if nombres:
+        etiquetas = {normalizar(nombres[1]), normalizar(nombres[2])}
+        if "malus domestica" in etiquetas and etiquetas <= {"malus domestica", "manzano", "manzana", "apple"}:
+            simple.add("malus domestica")
+    return simple
+
+
+def segmentar(imagen_bgr: np.ndarray, planta: str | None = None, enfermedad: str | None = None,
+              nombre_cientifico: str | None = None) -> dict | None:
+    return evaluar(imagen_bgr, planta, enfermedad, nombre_cientifico)[0]
+
+
+def evaluar(imagen_bgr: np.ndarray, planta: str | None, enfermedad: str | None,
+            nombre_cientifico: str | None) -> tuple[dict | None, str | None]:
+    """Devuelve la segmentación válida o el motivo por el que se omitió."""
+    ruta, meta, _ = _artefactos() if not _cache["meta"] else (None, _cache["meta"], None)
+    if not meta:
+        return None, "modelo_no_disponible"
+    if not planta:
+        return None, "diagnostico_no_concluyente"
     admitidas = {_normalizar(nombre) for nombre in meta["plantas_validadas"]}
-    cultivo = _normalizar(planta)
-    if cultivo not in admitidas:
-        return None
+    cultivos = _nombres_de_planta(planta) & admitidas
+    if nombre_cientifico:
+        # Un nombre científico explícito y fuera del dominio debe prevalecer sobre un nombre común ambiguo.
+        cultivos = _nombres_de_planta(nombre_cientifico) & admitidas
+    if not cultivos:
+        return None, "fuera_de_dominio"
     dominio = meta.get("diagnosticos_validados")
     if dominio:
-        nombres = dominio.get(cultivo, [])
-        if not any(_normalizar(nombre) in _normalizar(enfermedad or "") for nombre in nombres):
-            return None
+        diagnostico = _normalizar(enfermedad or "")
+        if not any(diagnostico == _normalizar(nombre) for cultivo in cultivos for nombre in dominio.get(cultivo, [])):
+            return None, "fuera_de_dominio"
+    if ruta is not None:
+        _cargar_unet(ruta, meta)
+    modelo = _cache["modelo"]
+    if modelo is None:
+        return None, "modelo_no_disponible"
     size = meta["image_size"]
     alto, ancho = imagen_bgr.shape[:2]
     escala = size / max(alto, ancho)
@@ -142,16 +229,16 @@ def segmentar(imagen_bgr: np.ndarray, planta: str | None = None, enfermedad: str
     base = np.zeros((size, size, 3), dtype="uint8")
     base[superior:superior + h, izquierda:izquierda + w] = cv2.resize(imagen_bgr, (w, h), interpolation=cv2.INTER_AREA)
     rgb = cv2.cvtColor(base, cv2.COLOR_BGR2RGB)
-    prob = _cache["modelo"].predict(rgb.astype("float32")[None], verbose=0)[0]
+    with _inferencia:
+        prob = modelo.predict(rgb.astype("float32")[None], verbose=0)[0]
     if not np.isfinite(prob).all():
-        return None
+        return None, "error_de_inferencia"
     clases = clases_semanticas(prob, float(meta.get("umbral_lesion", 0.0)))
     clases = clases[superior:superior + h, izquierda:izquierda + w]
-    clases = cv2.resize(clases, (ancho, alto), interpolation=cv2.INTER_NEAREST)
     lesion = clases == 2
     area = porcentaje_afectado(lesion, clases > 0)
     if area is None:
-        return None
+        return None, "sin_tejido"
     overlay_png, mascara_png = _visuales(imagen_bgr, lesion.astype("uint8"))
     return {"metodo": METODO_UNET, "version_modelo": meta["version"], "area_afectada": area,
-            "mascara_png": mascara_png, "overlay_png": overlay_png}
+            "mascara_png": mascara_png, "overlay_png": overlay_png}, None

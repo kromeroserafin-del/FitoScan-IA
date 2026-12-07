@@ -4,6 +4,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const historyList = document.getElementById("actividad-lista");
   const list = historyList || document.getElementById("actividad-reciente");
   if (!list) return;
+  const memoria = FitoscanSesion.modulo(historyList ? "historial" : "panel");
+  const anterior = memoria.leer();
   const search = document.getElementById("actividad-busqueda");
   const buttons = [...document.querySelectorAll("#filter-tabs button")];
   const error = document.getElementById("historial-error");
@@ -13,6 +15,8 @@ document.addEventListener("DOMContentLoaded", () => {
   let generation = 0;
   let selected = "todo";
   let loaded = false;
+  let restaurarScroll = anterior.scroll || 0;
+  if (search) search.value = anterior.busqueda || "";
 
   const date = (value) => new Date(/(Z|[+-]\d\d:\d\d)$/.test(value) ? value : value + "Z");
   const normalized = (s) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
@@ -91,6 +95,10 @@ document.addEventListener("DOMContentLoaded", () => {
       loaded = true;
       if (error) error.style.display = "none";
       render();
+      if (restaurarScroll) {
+        window.scrollTo(0, restaurarScroll);
+        restaurarScroll = 0;
+      }
     } catch (err) {
       if (version !== generation || err.navigationChanged || err.sessionExpired) return;
       if (error) fitoscanShow(error, err.message);
@@ -100,6 +108,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function select(type) {
     selected = type;
+    memoria.actualizar({ tipo: type });
     loaded = false;
     render();
     if (empty) empty.style.display = "none";
@@ -113,11 +122,18 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   buttons.forEach((button) => button.addEventListener("click", () => select(button.dataset.tipo)));
-  search?.addEventListener("input", render);
+  search?.addEventListener("input", () => {
+    memoria.actualizar({ busqueda: search.value });
+    render();
+  });
   if (!historyList) FitoscanAPI.alCambiarCultivos(load);
   const type = new URLSearchParams(location.search).get("tipo");
-  select(buttons.some((button) => button.dataset.tipo === type) ? type : "todo");
+  const filtro = type || anterior.tipo;
+  select(buttons.some((button) => button.dataset.tipo === filtro) ? filtro : "todo");
   window.addEventListener("pageshow", (event) => { if (event.persisted) load(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
-  window.addEventListener("pagehide", () => urls.splice(0).forEach((url) => URL.revokeObjectURL(url)));
+  window.addEventListener("pagehide", () => {
+    memoria.actualizar({ scroll: window.scrollY });
+    urls.splice(0).forEach((url) => URL.revokeObjectURL(url));
+  });
 });

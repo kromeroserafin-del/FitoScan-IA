@@ -1,5 +1,6 @@
 """Esquemas Pydantic para el chatbot agrícola inteligente."""
 from datetime import datetime
+from uuid import UUID
 
 from pydantic import BaseModel, Field, PositiveInt
 
@@ -7,6 +8,7 @@ from pydantic import BaseModel, Field, PositiveInt
 class MensajeChatRequest(BaseModel):
     mensaje: str = Field(max_length=8000)
     conversation_id: str | None = Field(default=None, min_length=1, max_length=80)
+    nueva_conversacion_id: UUID | None = None
     diagnostico_id: PositiveInt | None = None
     cultivo_id: PositiveInt | None = None
 

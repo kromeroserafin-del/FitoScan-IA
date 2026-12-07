@@ -55,6 +55,18 @@ class MetricasSegmentacionTests(unittest.TestCase):
 
 
 class SegmentacionServicioTests(unittest.TestCase):
+    def test_realce_por_color_marca_mancha_rodeada_de_verde_sin_area(self):
+        foto = np.zeros((180, 180, 3), dtype=np.uint8)
+        cv2.ellipse(foto, (90, 90), (62, 55), 0, 0, 360, (35, 150, 45), -1)
+        cv2.circle(foto, (90, 90), 5, (30, 100, 180), -1)
+        seg = segmentation_service.resaltar_color(foto)
+        self.assertIsNotNone(seg)
+        self.assertIsNone(seg["area_afectada"])
+        self.assertNotIn("mascara_png", seg)
+        overlay = cv2.imdecode(np.frombuffer(seg["overlay_png"], np.uint8), cv2.IMREAD_COLOR)
+        self.assertGreater(int(overlay[90, 90, 2]), int(foto[90, 90, 2]))
+        self.assertIsNone(segmentation_service.resaltar_color(np.full_like(foto, (30, 100, 180))))
+
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.patch = patch.object(segmentation_service, "directorio_modelos", lambda: Path(self.dir.name))
@@ -104,6 +116,22 @@ class SegmentacionServicioTests(unittest.TestCase):
         self.assertIsNone(segmentation_service.porcentaje_afectado(tejido, tejido))
         tejido[1, 1] = True
         self.assertEqual(segmentation_service.porcentaje_afectado(np.zeros_like(tejido), tejido), 0.0)
+
+    def test_dominio_reconoce_nombre_cientifico_y_excluye_diagnosticos_mixtos(self):
+        imagen = np.zeros((4, 4, 3), dtype=np.uint8)
+        modelo = type("SalidaControlada", (), {"predict": lambda self, *a, **k: np.ones((1, 4, 4, 3))})()
+        probabilidades = np.zeros((1, 4, 4, 3), dtype=np.float32)
+        probabilidades[..., 1] = 1
+        with patch.dict(segmentation_service._cache, intentado=True, modelo=modelo, meta={
+            "image_size": 4, "version": "fixture", "plantas_validadas": ["Malus domestica", "Manzano"],
+            "diagnosticos_validados": {"malus domestica": ["Roya del cedro"], "manzano": ["Roya del cedro"]},
+        }), patch.object(modelo, "predict", return_value=probabilidades) as predict:
+            self.assertIsNotNone(segmentation_service.segmentar(imagen, "Árbol de manzana", "Roya del cedro.", "Malus domestica"))
+            self.assertIsNotNone(segmentation_service.segmentar(imagen, "Manzano (Malus domestica)", "Roya del cedro", "Malus domestica Borkh."))
+            self.assertIsNone(segmentation_service.segmentar(imagen, "Manzano", "Roya del cedro", "Glycine max"))
+            self.assertIsNone(segmentation_service.segmentar(imagen, "Soja (Malus domestica)", "Roya del cedro"))
+            self.assertIsNone(segmentation_service.segmentar(imagen, "Árbol de manzana", "Roya del cedro u oídio", "Malus domestica"))
+            self.assertEqual(predict.call_count, 2)
 
     def test_metadatos_invalidos_no_activan_unet(self):
         (Path(self.dir.name) / segmentation_service.ARCHIVO_MODELO).write_bytes(b"x")

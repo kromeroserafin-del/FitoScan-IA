@@ -107,7 +107,7 @@ def test_flujo_completo(cliente, monkeypatch):
         return "Respuesta de Flora"
 
     monkeypatch.setattr(ai_service, "_llamar_api_externa", falso)
-    ch = cliente.post("/api/chatbot/mensaje", json={"mensaje": "¿Cómo trato mi planta?"})
+    ch = cliente.post("/api/chatbot/mensaje", json={"mensaje": "¿Cómo trato mi planta?", "diagnostico_id": d["id"]})
     assert ch.status_code == 200, ch.text
     assert "Roya del café" in capturado["texto"] and "Café" in capturado["texto"]
 

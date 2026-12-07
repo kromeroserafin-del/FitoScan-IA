@@ -11,7 +11,6 @@ from app.db.database import Base, SessionLocal, asegurar_columnas, engine
 from app.models.password_reset import CodigoRecuperacion  # noqa: F401  (registra la tabla)
 from app.models.alert import Alerta  # noqa: F401  (registra la tabla)
 from app.models.user import Usuario
-from app.services import segmentation_service
 from app.services.ai_service import detectar_proveedor, esta_configurado
 from app.services.cnn_service import cnn_service
 from app.services.legacy_crops import integrar_cultivos_anteriores
@@ -63,9 +62,6 @@ else:
     logger.warning("Chatbot SIN configurar: completa AI_API_KEY en backend/.env y reinicia el servidor")
 
 cnn_service.precargar()
-estado_segmentacion = segmentation_service.estado()
-if estado_segmentacion["modelo_disponible"]:
-    logger.info("U-Net cargada: %s", estado_segmentacion["version_modelo"])
 
 app = FastAPI(title=settings.PROJECT_NAME, version="2.0.0")
 

@@ -1,5 +1,121 @@
 # Progreso de FitoScan IA
 
+## Recuperación de «Ver zonas afectadas» · 7 de diciembre de 2026
+
+El historial Git y el respaldo anterior a ONNX muestran dos bloqueos. `backend/app/services/diagnosis_service.py` omitía U-Net si faltaba identificar la especie o el diagnóstico era no concluyente. Después, solo adjuntaba al resultado las mediciones de U-Net. `frontend/js/diagnostico.js` daba prioridad a obtener la máscara binaria antes de abrir el PNG del realce, y los registros aproximados quedaban sin acceso al realce en el visor.
+
+El piloto de manzano conserva su validación. `backend/app/services/segmentation_service.py` usa ONNX si existe la exportación declarada o Keras si solo está disponible el original. Se verificó por separado que ambos motores procesan la misma foto de manzano con roya del cedro y estiman **2,60 %** sobre el tejido. Se mantiene el umbral de lesión del piloto. Sin evidencia para habilitar U-Net fuera de ese dominio, se recuperaron los rangos HSV del método anterior, en `backend/app/services/image_processing.py`. El nuevo realce se limita a manchas amarillas o marrones cerca de tejido verde y se etiqueta como orientativo. Este método guarda una superposición real, sin porcentaje de lesión, gravedad ni máscara U-Net.
+
+El visor pide primero la foto y la superposición guardada. «Ver zonas afectadas» y «Ampliar» funcionan con el PNG de superposición. La máscara binaria queda como opción independiente. Cuando hay foto y máscara real, también se puede ajustar la opacidad sobre el original. El resultado, la vista activa y los archivos recuperados conservan la persistencia de sesión existente.
+
+## Identidad visual y visor U-Net · 7 de diciembre de 2026
+
+- **Identidad.** Los seis módulos autenticados comparten la cabecera y la navegación generadas por `frontend/js/nav.js`. `frontend/css/identidad.css` y `frontend/assets/fitoscan-icons.svg` dan a todas las páginas el mismo nombre FitoScan IA, marca e iconos SVG locales. El menú móvil mueve el foco al abrirse y lo devuelve al cerrarse con Escape. Inicio de sesión, registro y recuperación usan la misma marca.
+- **Diagnóstico.** `frontend/diagnostico.html`, `frontend/css/diagnostico.css` y `frontend/js/diagnostico.js` destacan la acción de analizar y distinguen cambiar, eliminar y reiniciar. El visor mantiene una sola imagen y ofrece las tres vistas con zoom. Solo habilita una vista al comprobar que el navegador puede decodificar su archivo. La superposición usa la foto original y los píxeles de la máscara real cuando ambos están disponibles. Si falta la foto o la máscara, puede abrir el PNG de superposición ya generado por el servidor. Las tarjetas de recomendaciones agrupan el texto existente y limitan un diagnóstico no concluyente a acciones de observación, nueva captura o consulta profesional.
+- **Dónde se bloquea U-Net.** La consulta pública de Render sirvió `diagnostico.js?v=24` y devolvió HTTP 401 para el estado del modelo sin autenticación. La rama remota registrada contiene los pesos Keras del piloto. Cargar los pesos confirma disponibilidad del motor. El servicio aún exige un manzano identificado y un diagnóstico admitido antes de ejecutar la inferencia. El servicio local distingue planta sin identificar de enfermedad no concluyente y reconoce la autoridad botánica en `Malus domestica Borkh.`. Un nombre científico de otra especie excluye la foto aunque el nombre común sugiera manzano.
+- **Archivos y cálculo.** El modelo usa RGB de 128 × 128, reescala dentro de la red y aplica el umbral 0,55 a la lesión. El porcentaje se calcula sobre el tejido predicho, sin contar el fondo. Una máscara generada con cero píxeles blancos sigue siendo válida. Un diagnóstico fuera de dominio carece de máscara y porcentaje. Si falta un PNG de un registro anterior, el visor informa la pérdida del archivo. El disco de Render Free sigue siendo efímero. [Render Free](https://render.com/docs/free#local-files-lost-on-redeploy).
+
+### Verificación
+
+Edge abrió las nueve páginas con el nombre FitoScan IA. Se comprobaron los seis enlaces de navegación con iconos, el estado activo, el foco y Escape en el menú móvil y la ausencia de desbordamiento de los controles a 390, 820, 1024 y 1440 píxeles. La fotografía seleccionada se mantuvo al navegar a Flora y volver. FastAPI ejecutó U-Net en ONNX sobre una foto reservada con roya del cedro, produjo una máscara con valores 0 y 255 y calculó **2,60 %** de tejido afectado. Se verificaron la superposición, el cambio de opacidad, el zoom de las tres vistas y la entrega del porcentaje a Flora. Seguimiento reutilizó la foto guardada. Una hoja de manzano sano produjo una máscara íntegramente negra y **0,00 %**. La foto de control de soja con diagnóstico no concluyente conservó la vista original sin máscara, porcentaje ni tratamiento químico.
+
+Las tres fotografías eran reales. Se usaron etiquetas de referencia para la identificación en el flujo de Gemini y una respuesta controlada para Flora. Pasaron las seis pruebas del servicio de segmentación. El proceso local de FastAPI alcanzó un pico de **222,7 MiB** durante el recorrido, que incluyó el clasificador de intenciones y seguimiento. El piloto local sigue usando ONNX de carga diferida. Falta medir la latencia y el pico de memoria en la instancia Linux de Render con PostgreSQL y tráfico real. Los cambios quedan locales para revisión en Windows.
+
+### Auditoría de remolacha y centeno
+
+En el archivo local de PSNC, la comparación por tamaño y CRC encontró 40 originales de remolacha presentes en las carpetas de tejido y lesión. Se confirmó la igualdad binaria foto a foto. Centeno tuvo cero coincidencias. Al comprobar la geometría y descartar pares con más del 2 % de lesión anotada fuera del tejido anotado, quedaron 14 pares utilizables de remolacha, todos con lesión. Las máscaras monocromas de bordes suavizados se binarizaron con umbral 128. Se reservaron tres fotos para validación y tres para prueba, agrupadas por fecha EXIF y similitud perceptual. El entrenamiento experimental incorporó ocho fotos a las particiones existentes y preservó la U-Net original. [Dataset PSNC, CC BY 4.0](https://zenodo.org/records/14707857).
+
+Se entrenaron **10 épocas en CPU local** con 206/48/51 imágenes de entrenamiento, validación y prueba. Se partió del Keras del piloto. Keras seleccionó la época 9 por IoU de validación. En la evaluación posterior, el umbral 0,55 se eligió con la partición de validación.
+
+| Prueba reservada | IoU lesión | Dice lesión | Precisión | Recall | IoU tejido |
+|---|---:|---:|---:|---:|---:|
+| Piloto sobre remolacha, 3 fotos | 0,0000 | 0,0000 | 0,0000 | 0,0000 | 0,1769 |
+| Candidato sobre remolacha, 3 fotos | 0,0270 | 0,0526 | 0,0806 | 0,0391 | 0,3025 |
+| Candidato sobre las 51 fotos | 0,4940 | 0,6613 | 0,6133 | 0,7174 | — |
+
+El candidato queda archivado en `backend/runs/unet-remolacha-experimental` con pesos, metadatos y métricas. La remolacha carece de un conjunto sano independiente y el rendimiento medido está por debajo del criterio del piloto. El artefacto activo sigue siendo el ONNX de manzano. La vía gratuita para ampliar el dominio es añadir anotaciones alineadas de tejido y lesión, incluir hojas sanas y fotos sin plantas, dividir por sesiones de captura y seguir entrenando en CPU local con el flujo existente.
+
+## Sesión de trabajo entre módulos · 7 de diciembre de 2026
+
+- **Sesión y archivos.** `frontend/js/sesion-trabajo.js` separa los estados por pestaña y por credencial autenticada. `sessionStorage` conserva identificadores, preferencias y borradores de texto. IndexedDB conserva fotografías seleccionadas y los archivos del visor de diagnóstico con caducidad de siete días. Cerrar sesión limpia el estado y los archivos temporales asociados. El navegador puede restaurar una pestaña con su sesión previa. Una pestaña nueva comienza sin actividades temporales.
+- **Diagnóstico.** `frontend/js/diagnostico.js` restaura la foto o el registro actual, la vista y la opacidad. `backend/app/api/routes/diagnostico.py` mantiene el contrato de análisis anterior y ofrece trabajos identificados por UUID. La tabla `trabajos_diagnostico`, creada por la migración `fitoscan_0004`, vincula cada trabajo al usuario y al diagnóstico guardado en la misma transacción. Una solicitud repetida con el mismo UUID recupera el estado existente. Un proceso toma un trabajo de esta ruta a la vez. Mientras analiza renueva su vigencia cada diez segundos. Tras perder el proceso, el trabajo se informa como interrumpido cuando vence la vigencia de hasta cuarenta segundos. Los resultados ya guardados siguen en el historial.
+- **Flora y cultivos.** `frontend/js/chatbot.js` recupera el ID de conversación y los mensajes desde la API, guarda el borrador y detiene la captura de audio al salir. Si se vuelve durante una respuesta, consulta si esta se guardó. `frontend/js/seguimiento.js` conserva el cultivo, el borrador de ficha y tratamiento, las observaciones, la foto seleccionada y el control de comparación.
+- **Clima, historial y panel.** `frontend/js/clima.js` restaura coordenadas, cultivo, la consulta guardada y la vista de mapa si Leaflet está disponible. «Nueva consulta» reinicia el módulo y «Actualizar clima» solicita datos nuevos para el punto guardado. `frontend/js/historial.js` restaura filtros y desplazamiento y mantiene los vínculos hacia actividades concretas.
+
+En Edge para Windows se verificó que la foto reaparece al regresar desde Flora. Un trabajo en curso continuó al navegar a Mis cultivos y produjo una máscara ONNX real. La vista «Máscara» permaneció seleccionada al volver por menú y al recargar la página. El flujo preservó la conversación y el borrador de Flora, el cultivo y sus observaciones, así como las coordenadas y el pronóstico guardado. Reiniciar un diagnóstico dejó intacta la conversación. Abrir desde Historial volvió a seleccionar el diagnóstico guardado. Cerrar sesión limpió los archivos IndexedDB de esa sesión, un segundo usuario vio su propio estado vacío y el usuario inicial recuperó su registro permanente al volver a ingresar.
+
+En una segunda prueba de Mis cultivos se restauraron la fotografía de seguimiento sin enviar, el tratamiento en borrador, las observaciones y el control de comparación. Una pestaña nueva con la misma cuenta abrió el módulo sin actividad temporal y la pestaña original conservó el cultivo.
+
+Edge recibió coordenadas GPS emuladas tras pulsar «Usar ubicación». Al regresar desde el panel, Clima conservó las coordenadas y restauró el centro y el zoom de Leaflet.
+
+Los contadores del servidor de prueba registraron **una invocación por proveedor de prueba** durante el recorrido de diagnóstico, chat y clima. La inferencia ONNX y el almacenamiento de los resultados se ejecutaron de verdad. La clasificación, la respuesta de Flora y el pronóstico usaron referencias controladas sobre SQLite de prueba. Se ejecutó la migración hasta `fitoscan_0004` en una base SQLite aislada. En Render queda pendiente comprobar el comportamiento sobre PostgreSQL y ante una suspensión real de la instancia. Los cambios se mantienen locales para revisión en Windows.
+
+La suite general obtuvo 83 pruebas aprobadas. La validación puntual posterior aprobó las dos pruebas de trabajos, incluida la interrupción por vencimiento y la repetición de un UUID sin duplicar el diagnóstico.
+
+Durante la navegación por el panel se observó un error preexistente en la generación de alertas por la referencia a `Diagnostico.fecha`. La prueba de restauración del panel y los demás módulos continuó.
+
+## Flujo de Diagnóstico inteligente · 7 de diciembre de 2026
+
+- **Selección.** El inicio muestra carga, cámara e instrucciones. Subir o capturar una foto lleva a una vista centrada que conserva su proporción. «Cambiar imagen» vuelve a ofrecer archivo y cámara. «Eliminar imagen» y «Reiniciar diagnóstico» limpian la selección temporal.
+- **Procesamiento.** La vista de espera sustituye el formulario y usa un indicador indeterminado mientras FastAPI resuelve la solicitud. Solo hay una solicitud activa desde la interfaz. «Cancelar análisis» interrumpe la espera del navegador y devuelve la foto seleccionada. FastAPI puede completar una solicitud que ya recibió y guardarla en el historial.
+- **Resultado.** La identificación, los hallazgos, la segmentación, las recomendaciones y las acciones usan el ancho del módulo. El visor muestra una sola fotografía y permite cambiar entre original, superposición y máscara. El zoom desplaza la imagen solo dentro del visor. Incluye ayuda sobre la máscara y controles de opacidad y superficie para inferencias válidas.
+- **Integración.** La acción de Flora envía el ID del diagnóstico, del cual el backend recupera la versión y el porcentaje de U-Net. Seguimiento utiliza la fotografía guardada y conserva el diagnóstico original. Reiniciar elimina el ID de la URL y libera los recursos de la vista.
+
+En Edge para Windows se verificó la carga local, el cambio y la eliminación de la foto, la captura con selección de cámara frontal y trasera mediante una fuente de vídeo simulada, y el cierre de esa fuente tras capturar. Se comprobaron la cancelación, el bloqueo de solicitudes dobles y la transición al resultado con el formulario oculto. Con una foto reservada de manzano, la inferencia ONNX real produjo **2,60 % de afectación** y un PNG que el navegador leyó con valores 0 y 255. Se verificaron las tres vistas, el zoom, la opacidad, la ayuda y el diseño a 390, 820 y 1366 píxeles.
+
+La prueba abrió Flora desde el resultado y comprobó que su proveedor de prueba recibió el contexto generado por U-Net. FastAPI creó el seguimiento por ID de diagnóstico con HTTP 201, sin una segunda carga de la foto. Se reinició la interfaz y se volvió a abrir el registro guardado. El entorno usó una base SQLite de prueba y una clase de referencia para Gemini. La cámara física y el proveedor externo de Flora quedan pendientes de una prueba manual.
+
+El estado «diagnóstico no concluyente» se decide antes de invocar el piloto U-Net, cuyo dominio sigue siendo manzano sano o con roya del cedro. Un segmentador general podría omitir ese filtro taxonómico cuando se validen tejido, lesión y rechazo de fotos sin plantas en un conjunto independiente. El candidato multicultivo medido abajo queda fuera de ese criterio. Los cambios de esta sesión quedan locales para revisión en Windows.
+
+## U-Net en ONNX y evaluación multicultivo · 7 de diciembre de 2026
+
+El aviso se mostraba cuando el diagnóstico no coincidía con las etiquetas del piloto, el modelo no cargaba o la predicción no contenía tejido. Por ejemplo, «roya del cedro» era parte del aviso, pero esa cadena sola no estaba admitida. El servicio acepta los sinónimos registrados de la misma roya y puede cotejar `Malus domestica` con el nombre científico del diagnóstico. Los diagnósticos mixtos y no concluyentes quedan fuera. La API indica por qué omitió la segmentación en el análisis recién generado.
+
+El modelo `unet-20261206T181406Z` se convirtió a ONNX con entrada fija RGB de 128 × 128. El artefacto ocupa 1.957.592 bytes frente a los 6.140.409 bytes de Keras registrados en `origin/main`. Se verifica el SHA-256 de ONNX contra sus metadatos. FastAPI carga el motor solo al recibir un diagnóstico admitido y ejecuta una inferencia a la vez por proceso, con un hilo del motor. Conserva el original y la máscara binaria, y calcula la afectación sobre el tejido predicho. El deslizador aplica la opacidad al resaltado con contorno. El porcentaje no se convierte en un grado de gravedad sin criterios validados.
+
+### Resultados reproducidos con los pesos ONNX
+
+| Conjunto reservado | Fotos | IoU lesión | Dice lesión | Precisión | Recall | IoU tejido |
+|---|---:|---:|---:|---:|---:|---:|
+| Field-PDD, manzano con roya del cedro | 16 | 0,6332 | 0,7754 | 0,7701 | 0,7807 | 0,8151 |
+| Field-PDD, soja con tizón bacteriano | 16 | 0,4770 | 0,6459 | 0,5992 | 0,7004 | 0,8746 |
+| Field-PDD, trigo con roya amarilla | 16 | 0,5433 | 0,7041 | 0,6226 | 0,8101 | 0,7448 |
+| Field-PDD, todas las anteriores | 48 | 0,4956 | 0,6628 | 0,6100 | 0,7255 | 0,8339 |
+
+En PlantVillage, la mediana de lesión aparente fue 0,00 % en 16 fotos sanas de manzano y 0,05 % en 16 de soja. Sus percentiles 95 fueron 1,59 % y 0,91 %. Las fotos de Field-PDD tienen fondos naturales complejos. En el subconjunto reservado de PlantSeg se midió únicamente lesión, dado que esas anotaciones no distinguen todo el tejido del fondo.
+
+| Prueba exploratoria PlantSeg | Fotos | IoU | Dice | Precisión | Recall |
+|---|---:|---:|---:|---:|---:|
+| Sarna de manzano, manchas marrones | 4 | 0,0762 | 0,1417 | 0,2434 | 0,0999 |
+| Oídio de trigo, lesiones blancas pulverulentas | 2 | 0,0189 | 0,0371 | 0,2303 | 0,0202 |
+| Roya amarilla de trigo | 3 | 0,2291 | 0,3728 | 0,8075 | 0,2423 |
+
+Una foto sin plantas se rechazó con un diagnóstico de referencia no concluyente. Al ejecutar U-Net directamente sobre esa misma foto, el 17,54 % de sus píxeles se clasificó como tejido. El filtro de diagnóstico forma parte del piloto y todavía se necesita una evaluación de rechazo con más ejemplos sin plantas. [Foto de prueba de OpenCV](https://github.com/opencv/opencv/blob/4.10.0/samples/data/box.png).
+
+### Ajuste multicultivo experimental
+
+Se ejecutaron 10 épocas adicionales en Windows con el corpus triclase existente y los pesos previos. El mejor checkpoint quedó en `backend/runs/unet-multicultivo-ajuste-reintento`. El umbral 0,45 se seleccionó en validación. En las 48 fotos reservadas, el candidato obtuvo IoU de lesión 0,4986, Dice 0,6654, precisión 0,5996 y recall 0,7474. La soja tuvo 9,29 puntos de error absoluto medio de área y 1,01 % de falsos píxeles de lesión sobre fondo. Ambos valores exceden los criterios del piloto. En trigo, el IoU de tejido subió a 0,7616 y el error medio de área fue de 5,81 puntos porcentuales.
+
+En 16 fotos sanas de trigo del John Innes Centre, el candidato estimó una mediana de lesión de 1,09 % y un percentil 95 de **83,29 %**, frente al máximo admitido de 8 %. En las tres fotos de roya amarilla de PlantSeg, obtuvo IoU 0,2100, Dice 0,3471, precisión 0,7659 y recall 0,2244. Se conservó el piloto de manzano como modelo activo. Las fotos sanas se probaron por separado y se descargaron únicamente para evaluación. [Long et al., trigo de campo, CC BY 4.0](https://zenodo.org/records/7573133).
+
+La edición [PlantSeg 13762907](https://zenodo.org/records/13762907) declara CC BY-NC-ND 4.0 y la edición [17719108](https://zenodo.org/records/17719108) usada anteriormente declara CC BY-NC 4.0. Field-PDD también declara CC BY-NC 4.0. El repositorio de PlantSeg publica código y resultados de referencia, sin una U-Net triclase con licencia de pesos verificada para este contrato. Los pesos del piloto proceden del entrenamiento local descrito abajo y el ONNX conserva el alcance no comercial. La ampliación a otras lesiones requiere máscaras alineadas de fondo, tejido sano y lesión, y conjuntos separados por planta y sesión, con fotos sanas y sin plantas. Se puede entrenar con el entorno local gratuito existente.
+
+El archivo local de PSNC tiene licencia CC BY 4.0 y ofrece máscaras de tejido y de lesión para cercosporiosis en remolacha y roya marrón en centeno en carpetas distintas. La auditoría por nombre encontró cero coincidencias en ambos cultivos. Antes de combinarlas como máscaras triclase habría que confirmar que la foto y la geometría coinciden. [PSNC, Zenodo 14707857](https://zenodo.org/records/14707857) · [Repositorio de PlantSeg](https://github.com/tqwei05/PlantSeg).
+
+### Verificación en Windows y preparación de Render
+
+En Windows, FastAPI con SQLite aislada registró **118,2 MiB al arrancar y 148,5 MiB de pico** tras cuatro solicitudes con fotos reales. Las dos peticiones que generaron máscaras tardaron 0,39 y 0,24 s. En Edge se verificaron las tres vistas y la opacidad con los PNG generados por ONNX para manzano con roya (2,60 %) y una hoja de referencia sana (1,51 % de lesión aparente). La prueba usó diagnósticos de referencia en lugar de invocar Gemini. Soja y trigo quedaron sin máscara persistida en ese flujo.
+
+La suite local pasó 82 pruebas. La prueba de integración de Flora usa el ID explícito del diagnóstico, igual que el enlace de la aplicación.
+
+Para reproducir las métricas desde `backend`, copiar `disease_segmentation.onnx` y `segmentation_metadata.json` a `runs/unet-onnx-piloto` y ejecutar:
+
+```powershell
+.venv-unet/Scripts/python.exe -m ml.segmentation.evaluate_segmentation --onnx --modelo runs/unet-onnx-piloto --datos dataset/segmentation-field-balanced --sanas dataset/unet-sources/healthy-plantvillage
+```
+
+Antes de desplegar, revisar e incluir juntos los cambios de código, `requirements.txt`, ONNX y sus metadatos. El servicio puede mantener el comando de arranque de producción con un solo worker. Existe una rueda de ONNX Runtime para CPython 3.11 en Linux x86-64. La API pública respondió HTTP 200 en OpenAPI, pero la versión del modelo cargado se comprueba con una sesión en `/api/diagnostico/estado`. En una instancia de Render todavía falta medir el arranque en frío, la latencia y el pico de memoria con PostgreSQL de producción. En el plan gratuito PostgreSQL conserva los datos del diagnóstico, mientras que las fotos y máscaras guardadas en disco pueden perderse cuando la instancia reinicia, se suspende o se vuelve a desplegar. [ONNX Runtime 1.20.1](https://pypi.org/project/onnxruntime/1.20.1/) · [Disco efímero de Render](https://render.com/docs/free#local-files-lost-on-redeploy).
+
 ## Entrenamiento local de U-Net · 6 de diciembre de 2026
 
 Se instaló un entorno independiente `backend/.venv-unet` con Python 3.12.13, TensorFlow 2.17.0, Keras 3.6.0 y NumPy 1.26.4. El entorno funcional original de Python 3.14 se conserva. El intérprete que usa el entorno nuevo reside en `.unet-tools/python`. La máquina dispone de 12 procesadores lógicos, 23,84 GiB de RAM, una GTX 1650 de 4 GiB y cerca de 910 GiB libres en D al iniciar. El entrenamiento se ejecutó por CPU en Windows. Keras se fijó tras reproducir una incompatibilidad de checkpoints (`NoneType copy mode not allowed`) con su versión más reciente y NumPy 1.26.

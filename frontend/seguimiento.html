@@ -3,38 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FitoScan — Seguimiento de cultivo</title>
+  <title>FitoScan IA — Seguimiento de cultivo</title>
   <script>window.FITOSCAN_AUTHORIZED = Boolean(localStorage.getItem("fitoscan_token")); if (!window.FITOSCAN_AUTHORIZED) location.replace("index.html");</script>
   <link rel="stylesheet" href="css/styles.css?v=23" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" />
+  <link rel="stylesheet" href="css/identidad.css?v=1" />
 </head>
 <body>
   <div class="app-shell">
-    <aside class="sidebar" id="sidebar">
-      <div class="sidebar__brand"><span class="sidebar__brand-icon">🌿</span> FitoScan</div>
-      <nav>
-        <a class="nav-link" href="dashboard.html">Panel principal</a>
-        <a class="nav-link" href="diagnostico.html">Diagnóstico inteligente</a>
-        <a class="nav-link" href="chatbot.html">Flora, asistente</a>
-        <a class="nav-link" href="seguimiento.html">Mis cultivos</a>
-        <a class="nav-link" href="clima.html">Clima</a>
-        <a class="nav-link" href="historial.html">Historial</a>
-      </nav>
-      <div class="sidebar__footer">FitoScan v2.0 · IA + Deep Learning</div>
-    </aside>
+    <aside class="sidebar" id="sidebar" aria-label="Men? FitoScan IA"></aside>
 
     <main class="main-content">
-      <div class="topbar">
-        <div class="flex items-center gap-12">
-          <button class="menu-toggle" id="menu-toggle" aria-label="Abrir menú">☰</button>
-          <h1>Seguimiento de cultivo</h1>
-        </div>
-        <div class="topbar__user">
-          <span>👤 <strong id="current-user-name">Usuario</strong></span>
-          <button class="btn btn-secondary" id="logout-btn">Salir</button>
-        </div>
-      </div>
+      <div class="topbar"><h1>Seguimiento de cultivo</h1></div>
 
       <p class="text-muted">Inicia aquí un seguimiento nuevo e independiente. Analiza una imagen inicial y agrega observaciones sucesivas.</p>
       <p class="auth-error" id="followup-error"></p>
@@ -247,12 +228,13 @@
   </div>
 
   <script src="js/config.js?v=11"></script>
-  <script src="js/api.js?v=21"></script>
-  <script src="js/auth.js?v=13"></script>
-  <script src="js/nav.js?v=13"></script>
+  <script src="js/api.js?v=31"></script>
+  <script src="js/sesion-trabajo.js?v=1"></script>
+  <script src="js/auth.js?v=14"></script>
+  <script src="js/nav.js?v=32"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous" defer></script>
-  <script src="js/mapa-ubicacion.js" defer></script>
+  <script src="js/mapa-ubicacion.js?v=31" defer></script>
   <template id="crop-camera-template">
     <section class="hidden mt-16" aria-label="Cámara del cultivo">
       <div class="diagnosis-camera-frame"><video autoplay muted playsinline></video></div>
@@ -263,6 +245,6 @@
       </div>
     </section>
   </template>
-  <script src="js/seguimiento.js?v=23"></script>
+  <script src="js/seguimiento.js?v=31"></script>
 </body>
 </html>

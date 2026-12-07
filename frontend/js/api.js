@@ -41,8 +41,7 @@ const FitoscanAPI = (() => {
     if (!requestToken || getToken() !== requestToken) throw navigationChangedError();
     if (!sessionRedirectStarted) {
       sessionRedirectStarted = true;
-      fitoscanClearSession();
-      window.location.replace("index.html");
+      fitoscanClearSession().finally(() => window.location.replace("index.html"));
     }
     const error = new Error("Sesión expirada");
     error.sessionExpired = true;
@@ -55,7 +54,7 @@ const FitoscanAPI = (() => {
     return detalle || `Error HTTP ${status}`;
   }
 
-  async function request(path, { method = "GET", body, isForm = false, auth = true } = {}) {
+  async function request(path, { method = "GET", body, isForm = false, auth = true, signal, keepalive = false } = {}) {
     const requestGeneration = pageGeneration;
     const requestToken = auth ? getToken() : null;
     const headers = {};
@@ -69,10 +68,13 @@ const FitoscanAPI = (() => {
       response = await fetch(`${FITOSCAN_CONFIG.API_BASE_URL}${path}`, {
         method,
         headers,
+        signal,
+        keepalive,
         body: isForm ? body : body ? JSON.stringify(body) : undefined,
       });
     } catch (netErr) {
       if (isStaleRequest(requestGeneration)) throw navigationChangedError();
+      if (signal?.aborted) throw netErr;
       console.error(`[FitoscanAPI] No se pudo conectar con el servidor en ${path}:`, netErr);
       const err = new Error("No se pudo conectar con el servidor de FitoScan. Verifica que esté encendido.");
       err.sinServidor = true;
@@ -89,12 +91,14 @@ const FitoscanAPI = (() => {
 
     if (!response.ok) {
       console.error(`[FitoscanAPI] Error HTTP ${response.status} en ${path}:`, data.detail || data);
-      throw new Error(response.status === 401 ? "Correo/usuario o contraseña incorrectos." : mensajeDeError(data, response.status));
+      const error = new Error(response.status === 401 ? "Correo/usuario o contraseña incorrectos." : mensajeDeError(data, response.status));
+      error.status = response.status;
+      throw error;
     }
     return data;
   }
 
-  async function requestImage(path) {
+  async function requestImage(path, raw = false) {
     const requestGeneration = pageGeneration;
     const token = getToken();
     if (!token) throw new Error("La sesión no está disponible");
@@ -115,7 +119,7 @@ const FitoscanAPI = (() => {
     if (!response.ok) throw new Error(`No se pudo cargar la imagen (HTTP ${response.status})`);
     const blob = await response.blob();
     ensureCurrentPage(requestGeneration);
-    return URL.createObjectURL(blob);
+    return raw ? blob : URL.createObjectURL(blob);
   }
 
   return {
@@ -136,13 +140,19 @@ const FitoscanAPI = (() => {
 
     estadoDiagnostico: () => request("/diagnostico/estado"),
 
-    diagnosticar: (formData) =>
-      request("/diagnostico/analizar", { method: "POST", body: formData, isForm: true }),
+    diagnosticar: (formData, signal) =>
+      request("/diagnostico/analizar", { method: "POST", body: formData, isForm: true, signal }),
 
-    obtenerDiagnostico: (id) => request(`/diagnostico/${encodeURIComponent(id)}`),
+    iniciarTrabajoDiagnostico: (id, body, signal) =>
+      request(`/diagnostico/trabajos/${encodeURIComponent(id)}`, { method: "PUT", body, isForm: true, signal }),
 
-    obtenerImagenDiagnostico: (id, tipo = "imagen") =>
-      requestImage(`/diagnostico/${encodeURIComponent(id)}/${tipo}`),
+    consultarTrabajoDiagnostico: (id, signal) =>
+      request(`/diagnostico/trabajos/${encodeURIComponent(id)}`, { signal }),
+
+    obtenerDiagnostico: (id, signal) => request(`/diagnostico/${encodeURIComponent(id)}`, { signal }),
+
+    obtenerImagenDiagnostico: (id, tipo = "imagen", raw = false) =>
+      requestImage(`/diagnostico/${encodeURIComponent(id)}/${tipo}`, raw),
 
     obtenerConversacion: (id) => request(`/chatbot/conversaciones/${encodeURIComponent(id)}`),
 
@@ -198,10 +208,12 @@ const FitoscanAPI = (() => {
 
     obtenerActividad: (tipo = "todo") => request(`/historial/actividad?tipo=${encodeURIComponent(tipo)}`),
 
-    enviarMensajeChat: (mensaje, conversationId, diagnosticoId, cultivoId) =>
+    enviarMensajeChat: (mensaje, conversationId, diagnosticoId, cultivoId, nuevaId) =>
       request("/chatbot/mensaje", {
         method: "POST",
-        body: { mensaje, conversation_id: conversationId, diagnostico_id: diagnosticoId, cultivo_id: cultivoId },
+        body: { mensaje, conversation_id: conversationId, diagnostico_id: diagnosticoId, cultivo_id: cultivoId,
+          nueva_conversacion_id: nuevaId },
+        keepalive: true,
       }),
 
     obtenerEstadisticasAdmin: () => request("/admin/estadisticas"),

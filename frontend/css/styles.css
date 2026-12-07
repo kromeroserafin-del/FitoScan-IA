@@ -1511,4 +1511,6 @@ textarea { resize: vertical; }
 #segment-progress { width: 100%; accent-color: #b3353a; }
 .segment-figure { position: relative; display: grid; width: fit-content; max-width: 100%; }
 .segment-figure img { display: block; max-width: 100%; max-height: 420px; border-radius: 10px; }
-#segment-tint { position: absolute; inset: 0; opacity: .55; background: red; mask-mode: luminance; mask-size: 100% 100%; border-radius: 10px; }
+.segment-contour { position: absolute; inset: 0; opacity: .55; pointer-events: none; }
+.segment-contour:has(#segment-tint:not([hidden])) { filter: drop-shadow(1px 0 red) drop-shadow(-1px 0 red) drop-shadow(0 1px red) drop-shadow(0 -1px red); }
+#segment-tint { position: absolute; inset: 0; background: red; mask-mode: luminance; mask-size: 100% 100%; border-radius: 10px; }

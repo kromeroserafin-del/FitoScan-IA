@@ -37,6 +37,7 @@ class DiagnosticoOut(BaseModel):
     version_modelo: str | None = None
     area_afectada: float | None = None
     segmentacion: SegmentacionOut | None = None
+    motivo_segmentacion: str | None = None
     fecha: datetime | None = None
 
 

@@ -80,6 +80,20 @@ if errorlevel 1 (
     )
 )
 
+if exist "%BACKEND%\app\services\models\disease_segmentation.onnx" (
+    "%PY%" -c "import onnxruntime" >nul 2>nul
+    if errorlevel 1 (
+        "%PY%" -c "import sys; sys.exit(sys.version_info[:2] not in ((3, 11), (3, 12)))"
+        if not errorlevel 1 (
+            "%PY%" -m pip --version >nul 2>nul
+            if errorlevel 1 "%PY%" -m ensurepip
+            "%PY%" -m pip install onnxruntime==1.20.1
+        )
+        "%PY%" -c "import onnxruntime" >nul 2>nul
+        if errorlevel 1 echo [AVISO] U-Net necesita ONNX Runtime. Usa Python 3.11 o 3.12 y backend\requirements.txt.
+    )
+)
+
 rem --- 3. Aviso si falta la clave de la IA ---
 if not exist ".env" (
     if not exist ".env.example" (

@@ -13,6 +13,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const refresh = document.getElementById("btn-actualizar-ubicacion");
   const submit = document.getElementById("clima-consultar");
   const params = new URLSearchParams(location.search);
+  const memoria = FitoscanSesion.modulo("clima");
+  const anterior = memoria.leer();
   const requestedCrop = params.get("cultivo");
   const requestedSnapshot = params.get("consulta");
   let cropId = null;
@@ -24,13 +26,19 @@ document.addEventListener("DOMContentLoaded", () => {
   let locationVersion = 0;
   let searchVersion = 0;
 
+  function guardarActividad() {
+    memoria.actualizar({ lat: lat.value, lon: lon.value, cultivo: cultivo.value, cropId,
+      snapshotId, daysRequested, locationName, texto: searchInput.value,
+      vista: updateMap.vista() || memoria.leer().vista });
+  }
+
   function setEstado(message, error = false, busy = false) {
     estado.textContent = message;
     estado.className = error ? "weather-error" : "text-muted";
     estado.classList.toggle("weather-loading", busy);
   }
 
-  function selected(name = "") {
+  function selected(name = "", editando = true) {
     locationVersion++;
     requestVersion++;
     resultado.replaceChildren();
@@ -39,6 +47,8 @@ document.addEventListener("DOMContentLoaded", () => {
     snapshotId = null;
     submit.textContent = "Consultar clima";
     setEstado("Ubicación seleccionada. Pulsa Consultar clima.");
+    if (editando && new URLSearchParams(location.search).has("consulta")) history.replaceState(null, "", "clima.html");
+    guardarActividad();
   }
 
   const updateMap = window.vincularMapaUbicacion(
@@ -46,11 +56,15 @@ document.addEventListener("DOMContentLoaded", () => {
   );
   lat.addEventListener("change", () => selected());
   lon.addEventListener("change", () => selected());
+  form.addEventListener("input", guardarActividad);
+  searchInput.addEventListener("input", guardarActividad);
+  window.addEventListener("pagehide", guardarActividad);
+  window.addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
 
-  function setPoint(latitude, longitude, name) {
+  function setPoint(latitude, longitude, name, editando = true) {
     lat.value = latitude;
     lon.value = longitude;
-    selected(name);
+    selected(name, editando);
     updateMap();
   }
 
@@ -172,7 +186,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function restore(snapshot, historical) {
-    setPoint(snapshot.resultado.latitud, snapshot.resultado.longitud, snapshot.ubicacion);
+    setPoint(snapshot.resultado.latitud, snapshot.resultado.longitud, snapshot.ubicacion, false);
     cultivo.value = snapshot.resultado.cultivo || "";
     cropId = snapshot.cultivo_id;
     snapshotId = snapshot.id;
@@ -180,6 +194,7 @@ document.addEventListener("DOMContentLoaded", () => {
     render(snapshot, historical);
     submit.textContent = "Actualizar clima";
     setEstado(historical ? "Mostrando la consulta guardada." : "Consulta actual guardada.");
+    guardarActividad();
   }
 
   async function consultar() {
@@ -210,14 +225,48 @@ document.addEventListener("DOMContentLoaded", () => {
     consultar();
   });
 
+  document.getElementById("clima-nueva").addEventListener("click", () => {
+    if (busy || ((lat.value || lon.value) && !snapshotId && !window.confirm("¿Descartar la ubicación sin consultar?"))) return;
+    form.reset();
+    search.reset();
+    searchResults.replaceChildren();
+    searchVersion++;
+    daysRequested = 5;
+    history.replaceState(null, "", "clima.html");
+    selected();
+    memoria.limpiar();
+    updateMap();
+    updateMap.restaurarVista({ centro: { lat: -9.2, lng: -75 }, zoom: 5 });
+    setEstado("");
+  });
+
   async function load() {
-    if (!requestedSnapshot && !requestedCrop) return;
+    const consulta = requestedSnapshot || (!requestedCrop && anterior.snapshotId);
+    if (!consulta && !requestedCrop) {
+      lat.value = anterior.lat ?? "";
+      lon.value = anterior.lon ?? "";
+      cultivo.value = anterior.cultivo ?? "";
+      searchInput.value = anterior.texto ?? "";
+      cropId = anterior.cropId ?? null;
+      locationName = anterior.locationName || "";
+      daysRequested = anterior.daysRequested || 5;
+      updateMap();
+      updateMap.restaurarVista(anterior.vista);
+      return;
+    }
     const version = ++requestVersion;
     submit.disabled = true;
     try {
-      if (requestedSnapshot) {
-        const snapshot = await FitoscanAPI.obtenerConsultaClimatica(requestedSnapshot);
-        if (version === requestVersion) restore(snapshot, true);
+      if (consulta) {
+        const snapshot = await FitoscanAPI.obtenerConsultaClimatica(consulta);
+        if (version === requestVersion) {
+          restore(snapshot, Boolean(requestedSnapshot));
+          if (String(consulta) === String(anterior.snapshotId)) {
+            updateMap.restaurarVista(anterior.vista);
+            searchInput.value = anterior.texto || "";
+          }
+          guardarActividad();
+        }
       } else {
         const crop = await FitoscanAPI.obtenerSeguimiento(requestedCrop);
         if (version !== requestVersion) return;
@@ -232,6 +281,7 @@ document.addEventListener("DOMContentLoaded", () => {
           setPoint(crop.latitud, crop.longitud, crop.ubicacion || "");
           cultivo.value = crop.planta;
           cropId = crop.id_seguimiento;
+          guardarActividad();
         }
       }
     } catch (error) {

@@ -1,0 +1,85 @@
+.ui-icon {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vertical-align: middle;
+}
+
+.fitoscan-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .6rem;
+  color: #185535;
+  font: 750 1.2rem/1.2 "Segoe UI", Roboto, Arial, sans-serif;
+  letter-spacing: -.025em;
+  white-space: nowrap;
+}
+.fitoscan-brand .ui-icon { width: 2rem; height: 2rem; }
+.sidebar .fitoscan-brand { color: #f7fff7; margin: .45rem .5rem 1.6rem; width: fit-content; }
+.fitoscan-brand--public { justify-content: center; margin-bottom: .9rem; }
+
+.sidebar {
+  background: linear-gradient(160deg, #143c2b, #17613d);
+  min-height: 0;
+}
+.sidebar nav { gap: .3rem; }
+.sidebar .nav-link {
+  position: relative;
+  min-height: 44px;
+  padding: .65rem .7rem;
+  border-radius: .65rem;
+  transition: background-color .18s, color .18s;
+}
+.sidebar .nav-link .ui-icon { color: #bbebcc; }
+.sidebar .nav-link[aria-current="page"] {
+  background: #dff9e922;
+  font-weight: 650;
+}
+.sidebar .nav-link[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  inset: .65rem auto .65rem 0;
+  width: 3px;
+  background: #a8edb9;
+  border-radius: 0 3px 3px 0;
+}
+.sidebar__exit {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding: .7rem .8rem;
+  min-height: 44px;
+  margin-top: auto;
+  border: 1px solid #b7e4c444;
+  border-radius: .65rem;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+}
+.sidebar__exit:hover { background: #ffffff16; }
+.sidebar :is(a, button):focus-visible { outline: 2px solid #b5ffc7; outline-offset: 2px; }
+.sidebar__close { display: none; }
+.topbar__heading, .topbar__account { display: flex; align-items: center; gap: .65rem; min-width: 0; }
+.topbar__heading { flex: 1 1 auto; flex-wrap: wrap; }
+.topbar__account { font-size: .9rem; color: #335845; overflow-wrap: anywhere; }
+.topbar__brand { display: none; }
+
+@media (max-width: 768px) {
+  .sidebar__close {
+    display: inline-grid; place-items: center; align-self: flex-end; margin: 0 0 -.15rem;
+    min-width: 44px; min-height: 44px; color: white; background: transparent;
+    border: 1px solid #b7e4c444; border-radius: .65rem; cursor: pointer;
+  }
+  .topbar__brand { display: inline-flex; }
+  .topbar__heading h1 { flex-basis: 100%; }
+  .topbar__account { margin-left: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar, .sidebar .nav-link { transition: none; }
+}
